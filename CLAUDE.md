@@ -50,5 +50,8 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - JS: `replaceChildren(..., null)` schreibt »null« (leeres Element übergeben); `tr.append(array)` flacht nicht ab (Spread); kein »NaN« im Text (sonst schlägt `TestAlleLeseRouten` an); Dialog-`cancel` nur behandeln, wenn `e.target === dlg`.
 - CSS: `animation-fill-mode: backwards` (nicht `both`); `prefers-reduced-motion` beachten; `[hidden] { display:none !important }` steht ganz oben.
 - Jahre vor `Settings.Jahr` gibt es nicht (Tests starten im Startjahr). Verbrauch eines Jahres wird im Folgejahr bezahlt; Zahlungen zählen im Rechnungsjahr.
+- Passwort-Hashing (PBKDF2) und `time.Sleep` nie unter `a.st.mu` (friert das Programm ein); Fehlversuche über `a.adminSperre`/`a.pruefSperre.pruefe()`.
+- Alles, was Kasse oder Zahlungen ändert, gehört ins Änderungsprotokoll (`audit`, ohne Namen); Prüfhaken bei inhaltlicher Änderung zurücksetzen.
+- Download-Köpfe nur über `dateiKopf(w, art, name)`, nie `Content-Disposition` von Hand.
 - Schreibt ein Test in ein Datenverzeichnis: immer `mktemp -d`, nie alte Ordner im Scratchpad (veraltete Daten, Mehrplatz-Sperre).
 - Nach einem Squash-Merge ist der alte Branch überholt: nicht force-pushen (wird abgelehnt), sondern `origin/<branch>` per Merge einbringen.

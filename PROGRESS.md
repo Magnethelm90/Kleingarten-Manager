@@ -1,24 +1,37 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 25.11.2026 · Version 1.6 (Release `v1.6` veröffentlicht, PR #15 gemergt) · Branch `claude/github-improvements-pi59o5`
+Stand: 10.12.2026 · Version 1.6 (Release `v1.6` veröffentlicht, PR #15 gemergt) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Navigation: Zurück-Knopf, Klick auf Vereinsnamen = Übersicht, Einrichtungs-Knopf verschwindet nach der Einrichtung (noch nicht committet).
+- Sicherheitsdurchsicht und Prüfspur der Kasse (abgeschlossen, committet und gepusht: `63e442c`).
 
 ## Zuletzt erledigt
-- Zurück-Knopf in der Kopfzeile (merkt bis zu 30 Seiten im Speicher, am Handy nur Symbol); Logo und Vereinsname führen zur Übersicht (`web/app.js`, `web/style.css`).
-- Karte »Wie möchtest du anfangen?« mit »Programm einrichten« und der automatische Assistent beim ersten Start entfallen, sobald die Einrichtung einmal gespeichert wurde; in den Einstellungen bleibt der Assistent (`web/admin.js`, `web/uebersicht.js`).
-- Neu: `FEATURES.md` (vollständige Funktionsliste), `CLAUDE.md` neu gegliedert, `/save`-Befehl (`.claude/commands/save.md`); `prozess.md` und `save.md` entfallen.
-- Betroffene Go-Dateien: neu `einrichtung_fertig_test.go`; geändert `api.go`, `model.go`, `neuverein.go`.
-- Geprüft: `go vet`, `go test ./...` grün; Browsertest (1366 px und 390 px): Zurück, Brand-Klick, Karte vor/nach der Einrichtung ohne Fehler.
-- Davor: Version 1.6 veröffentlicht (Merge `09e9d61`, Release mit `.exe` und Mac-Zip).
+- Durchsicht auf Fehler und Sicherheitslücken: Routen, Anmeldung, Uploads, Sicherungen, Frontend (kein `innerHTML`). `govulncheck`, `staticcheck`, `vet` und ESLint ohne Befund.
+- Zahlungen im Änderungsprotokoll (eingetragen, geändert, entfernt; nur Rechnungsnummer). Ersetzte Rechnungen nehmen keine neue Zahlung an (`rechnungen.go`, `zahlungsText`).
+- Ausgaben: Protokoll für Erfassen, Ändern, Löschen, Prüfhaken und Belege. Löschen über den Papierkorb mit »Rückgängig«; die Belege bleiben, bis der Eintrag endgültig entfernt wird. Der Prüfhaken fällt bei inhaltlicher Änderung oder entferntem Beleg weg. Der Abgleich holt gelöschte Ausgaben nicht zurück (`auswertung.go`, `papierkorb.go`, `abgleich.go`, `demo.go`, `web/admin.js`).
+- Anmeldung: getrennte Fehlversuchs-Sperren (`fehlversuche`) für Admin und Kassenprüfer. PBKDF2 und Wartezeit laufen nicht mehr unter `a.st.mu`. Ändert sich das Passwort während einer laufenden Anmeldung, wird diese abgewiesen. Abgelaufene Sitzungen werden aufgeräumt (`api.go`).
+- Härtungen:
+  - `statisch.go` merkt sich keine fehlenden Dateien mehr.
+  - `/api/open-folder` öffnet nur vorhandene Jahre.
+  - Datumsprüfung in `sitzung.go`.
+  - Download-Dateinamen mit Umlauten nach RFC 6266 (`dateiKopf` in `pdfhelfer.go`); alle Content-Disposition-Stellen umgestellt.
+- Abgelaufene Papierkorb-Einträge löschen auch ihre Dateien (Belege, Mängelfotos).
+- Dokumentation: `SECURITY.md` neu (deutsch, statt GitHub-Vorlage); `NEUERUNGEN`, `FEATURES.md` und `DATENSCHUTZ.md` ergänzt.
+- Go-Dateien:
+  - neu: `pruefspur_test.go`
+  - geändert: `abgleich.go`, `ablesebogen.go`, `ablesung_handy.go`, `api.go`, `api_test.go`, `auswertung.go`, `datenschutz.go`, `demo.go`, `druck.go`, `fristenkalender.go`, `gartenakte.go`, `jahresbericht.go`, `jahresmeldung.go`, `lageplan.go`, `mitgliederliste.go`, `papierkorb.go`, `pdfhelfer.go`, `rechnungen.go`, `sepa.go`, `sitzung.go`, `spendenpaket.go`, `statisch.go`, `termine.go`, `versammlungspaket.go`, `warteliste.go`, `wechsel.go`
+- Geprüft:
+  - Go: `go vet`, `staticcheck`, `deadcode` (nur `externalURLAllowed`), `govulncheck`
+  - Tests: `go test ./...`, `go test -race` (betroffene Tests), Zufallstest (Seed 7)
+  - Oberfläche: ESLint; Browsertest »Ausgabe löschen → Rückgängig« ohne Fehler
 
 ## Offene Bugs / Fehlgeschlagene Tests
-- Keine bekannten Fehler; keine Compiler-Fehler, keine fehlschlagenden Tests.
-- Cockpit-Warnung »Wasserschwund« öffnet die eingeklappte Karte `kb-schwund` nicht selbst.
-- Lageplan am Handy breiter als der Bildschirm (gewollt). Klick-Zufallstest öffnet das Handy-Menü nicht.
-- Tag-Push aus der Sitzung ist gesperrt (403); Releases legt der Nutzer an.
+- Keine Compiler-Fehler, keine fehlschlagenden Tests.
+- Bewusst belassen: Einige GET-Downloads (Handy-Datei, Versammlungspaket, Spendenpaket, Auskunft) schreiben einen Protokolleintrag. Das ist gewollt: Datenausgaben sollen nachvollziehbar sein.
+- Die Cockpit-Warnung »Wasserschwund« öffnet die eingeklappte Karte `kb-schwund` nicht selbst.
+- Der Lageplan ist am Handy breiter als der Bildschirm (gewollt). Der Klick-Zufallstest öffnet das Handy-Menü nicht.
+- Tags lassen sich aus der Sitzung nicht pushen (403); Releases legt der Nutzer an.
 
 ## Nächster Schritt
-- Änderungen committen und pushen; auf Wunsch neue Version (1.6.1) mit eigenem `NEUERUNGEN`-Eintrag.
-- Optional: Cockpit-Ziel »Schwund« öffnet `kb-schwund` (`zielOeffnen()`).
+- Auf Wunsch eine neue Version 1.6.1 mit eigenem `NEUERUNGEN`-Eintrag; die neuen Punkte stehen derzeit unter 1.6.
+- Optional: Das Cockpit-Ziel »Schwund« soll `kb-schwund` öffnen (`zielOeffnen()`).
