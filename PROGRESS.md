@@ -1,11 +1,12 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 10.12.2026 · Version 1.6 (Release `v1.6` veröffentlicht, PR #15 gemergt) · Branch `claude/github-improvements-pi59o5`
+Stand: 10.12.2026 · Version 1.6.1 im Code (Release `v1.6.1` legt der Nutzer an; `v1.6` veröffentlicht, PR #15 gemergt) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
 - Zweite, gründliche Durchsicht: Geldfehler bei Gutschriften und beim Neu-Ausstellen behoben (abgeschlossen, committet und gepusht).
 
 ## Zuletzt erledigt
+- Version 1.6.1 vorbereitet: `appVersion` in `api.go`, eigener `NEUERUNGEN`-Block (alle Punkte seit v1.6), `CLAUDE.md`, `ENTWICKLUNG.md`; Dialog »Neu in Version 1.6.1« im Browser geprüft.
 - Zweite Durchsicht (10.12.2026), gefundene und behobene Fehler:
   - Neu ausstellen einer bezahlten Rechnung mit höherem Betrag: Die neue Rechnung galt als voll bezahlt, der Unterschied verschwand. Jetzt wird der tatsächlich gezahlte Betrag übernommen (`rechnungen.go`).
   - Rücknahme einer Gutschrift auf einer voll bezahlten Rechnung: Die Zahlung wuchs stillschweigend mit. Jetzt schreibt `zahlungFestschreiben` (`gutschrift.go`) sie vorher fest.
@@ -44,5 +45,5 @@ Stand: 10.12.2026 · Version 1.6 (Release `v1.6` veröffentlicht, PR #15 gemergt
 - Tags lassen sich aus der Sitzung nicht pushen (403); Releases legt der Nutzer an.
 
 ## Nächster Schritt
-- Auf Wunsch eine neue Version 1.6.1 mit eigenem `NEUERUNGEN`-Eintrag; die neuen Punkte stehen derzeit unter 1.6.
+- Damit der Release `v1.6.1` diese Änderungen enthält, muss sein Tag auf einen Commit zeigen, der sie enthält: Branch nach `main` mergen (PR), dann den Release auf `main` veröffentlichen, oder den Release direkt auf diesen Branch zielen lassen.
 - Optional: Das Cockpit-Ziel »Schwund« soll `kb-schwund` öffnen (`zielOeffnen()`).

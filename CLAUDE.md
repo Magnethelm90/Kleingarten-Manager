@@ -12,7 +12,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Tests: `go vet ./... && go test ./...` (~35 s). Starten: `go run . -data <ordner> -no-browser -port 8080` (Datenordner immer frisch mit `mktemp -d`).
 - Vor größeren Pushes zusätzlich: `staticcheck -checks "all,-ST1005,-ST1000,-ST1003,-ST1021" ./...` (deutsche Fehlertexte sind gewollt), `deadcode .` (`externalURLAllowed` nur unter Build-Tag genutzt), `govulncheck ./...`, `go test -race ./...` (~4 min), ESLint 9 (`@eslint/js` recommended + `globals.browser`) über die zusammengehängten `web/*.js`, Zufallstest `KM_FUZZ=1 KM_FUZZ_N=60 KM_FUZZ_SEED=n go test -run TestApiZufall`.
 - UI mit Playwright (Chromium vorinstalliert): alle Seiten bei 1366 px und 390 px, auch auf »null«/»NaN« im Text prüfen. Nur der Lageplan darf am Handy breiter sein.
-- Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6**. Neue Version nur auf Wunsch des Nutzers.
+- Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.1**. Neue Version nur auf Wunsch des Nutzers.
 
 ## Code-Regeln
 - Idiomatisches Go (`gofmt`, Fehler mit Kontext). Keine neuen externen Bibliotheken ohne Rücksprache; das Programm lädt nichts von außen (CSP `default-src 'self'; img-src 'self' data:`), nur der Update-Check geht ins Internet.
