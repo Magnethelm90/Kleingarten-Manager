@@ -197,3 +197,103 @@ func TestSitzungenAufraeumen(t *testing.T) {
 		t.Errorf("Sitzungen: %v", m)
 	}
 }
+
+// rechnungMitZahlung legt einen Pächter an, stellt die Rechnung aus und vermerkt sie als voll bezahlt.
+func rechnungMitZahlung(t *testing.T, app *App, h http.Handler) (pid string, x *Rechnung) {
+	t.Helper()
+	pid = decode[Paechter](t, do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "35-95", "name": "Zahler", "gartengroesse": 300})).ID
+	do(h, "PUT", "/api/ablesung/"+pid+"?year=2025", Ablesung{WasserVJ: fp(148), WasserAkt: fp(191), StromVJ: fp(2136), StromAkt: fp(2302), Stunden: fp(20), Abschlag: 150})
+	do(h, "POST", "/api/invoices/issue?year=2025", issueReq{})
+	id := decode[stateResp](t, do(h, "GET", "/api/state?year=2025", nil)).Issued[pid].ID
+	if rec := do(h, "PUT", "/api/payment/"+id, paymentReq{BezahltAm: "2026-01-20"}); rec.Code != 200 {
+		t.Fatalf("Zahlung: %d", rec.Code)
+	}
+	return pid, app.st.rechnungLocked(id)
+}
+
+// Neu ausstellen mit höherem Betrag: Die volle Zahlung galt für den alten Betrag, der Rest bleibt offen.
+func TestNeuAusstellenUebernimmtGezahltenBetrag(t *testing.T) {
+	app, h := newTestApp(t)
+	pid, alt := rechnungMitZahlung(t, app, h)
+	gezahlt := zuZahlen(alt)
+	s := decode[stateResp](t, do(h, "GET", "/api/state?year=2025", nil)).Settings
+	s.WasserPreis += 5
+	do(h, "PUT", "/api/admin/settings", s)
+	do(h, "POST", "/api/invoices/issue?year=2025", issueReq{IDs: []string{pid}, Replace: true})
+	neu := app.st.rechnungLocked(decode[stateResp](t, do(h, "GET", "/api/state?year=2025", nil)).Issued[pid].ID)
+	if neu == nil || neu.ID == alt.ID {
+		t.Fatal("keine neue Rechnung")
+	}
+	if paidAmount(neu) != gezahlt || openAmount(neu) != round2(zuZahlen(neu)-gezahlt) || openAmount(neu) <= 0 {
+		t.Errorf("gezahlt %.2f, neue Rechnung %.2f: bezahlt %.2f, offen %.2f", gezahlt, zuZahlen(neu), paidAmount(neu), openAmount(neu))
+	}
+	if !auditEnthaelt(app, "Rechnungen 2025 ausgestellt: 1, davon 1 neu ausgestellt (ersetzt)") {
+		t.Error("Neu-Ausstellen fehlt im Protokoll")
+	}
+	// gleicher Betrag: bleibt »voll bezahlt« ohne festen Betrag
+	do(h, "POST", "/api/invoices/issue?year=2025", issueReq{IDs: []string{pid}, Replace: true})
+	drei := app.st.rechnungLocked(decode[stateResp](t, do(h, "GET", "/api/state?year=2025", nil)).Issued[pid].ID)
+	if drei.BezahltBetrag == nil || *drei.BezahltBetrag != gezahlt {
+		t.Errorf("dritte Fassung: bezahlt %v", drei.BezahltBetrag)
+	}
+}
+
+// Rücknahme einer Gutschrift: Die Zahlung bleibt, was sie war; der zurückgenommene Betrag ist wieder offen.
+func TestGutschriftRuecknahmeBehaeltZahlung(t *testing.T) {
+	app, h := newTestApp(t)
+	_, x := rechnungMitZahlung(t, app, h)
+	if rec := do(h, "PUT", "/api/payment/"+x.ID, paymentReq{}); rec.Code != 200 {
+		t.Fatal("Zahlung entfernen")
+	}
+	if rec := do(h, "POST", "/api/admin/rechnungen/"+x.ID+"/gutschrift", map[string]any{"betrag": 20, "grund": "Wasserrohrbruch"}); rec.Code != 200 {
+		t.Fatalf("Gutschrift: %d %s", rec.Code, rec.Body)
+	}
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{BezahltAm: "2026-01-20"}) // voll bezahlt nach Gutschrift
+	gezahlt := paidAmount(x)
+	do(h, "DELETE", "/api/admin/rechnungen/"+x.ID+"/gutschrift", nil)
+	if paidAmount(x) != gezahlt || openAmount(x) != 20 {
+		t.Errorf("nach Rücknahme: bezahlt %.2f (vorher %.2f), offen %.2f, erwartet 20", paidAmount(x), gezahlt, openAmount(x))
+	}
+}
+
+func TestKasseAnfangsbestandImProtokoll(t *testing.T) {
+	app, h := newTestApp(t)
+	if rec := do(h, "PUT", "/api/admin/anfangsbestand?year=2025", map[string]any{"betrag": 123.4}); rec.Code != 200 {
+		t.Fatalf("Anfangsbestand: %d %s", rec.Code, rec.Body)
+	}
+	if !auditEnthaelt(app, "Kasse 2025: Anfangsbestand 123,40 € (vorher") {
+		t.Errorf("Anfangsbestand fehlt im Protokoll: %+v", app.st.d.AuditLog)
+	}
+}
+
+// Zahlt jemand trotz Gutschrift den alten vollen Betrag, ist das eine Überzahlung – kein »genau bezahlt«.
+func TestKontoauszugUeberzahlungTrotzGutschrift(t *testing.T) {
+	app, h := newTestApp(t)
+	_, x := rechnungMitZahlung(t, app, h)
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{})
+	do(h, "POST", "/api/admin/rechnungen/"+x.ID+"/gutschrift", map[string]any{"betrag": 20, "grund": "Rohrbruch"})
+	brutto := round2(absf(x.Result.Gesamt))
+	rec := do(h, "POST", "/api/admin/kontoauszug/buchen", map[string]any{"zahlungen": []map[string]any{
+		{"rechnungId": x.ID, "datum": "2026-01-20", "betrag": brutto, "fingerprint": "0123456789abcdef01234567"}}})
+	if rec.Code != 200 {
+		t.Fatalf("buchen: %d %s", rec.Code, rec.Body)
+	}
+	if paidAmount(x) != brutto || openAmount(x) != -20 {
+		t.Errorf("bezahlt %.2f (überwiesen %.2f), offen %.2f, erwartet -20 (Guthaben)", paidAmount(x), brutto, openAmount(x))
+	}
+}
+
+// Die Beitragsübersicht rechnet wie die Seite »Zahlungen«: Gutschriften mindern den offenen Betrag.
+func TestBeitragskontoMitGutschrift(t *testing.T) {
+	app, h := newTestApp(t)
+	pid, x := rechnungMitZahlung(t, app, h)
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{})
+	do(h, "POST", "/api/admin/rechnungen/"+x.ID+"/gutschrift", map[string]any{"betrag": 20, "grund": "Rohrbruch"})
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{BezahltAm: "2026-01-20", BezahltBetrag: fp(50)})
+	app.st.mu.Lock()
+	k, _ := app.st.beitragskontoLocked(pid)
+	app.st.mu.Unlock()
+	if len(k.Zeilen) != 1 || k.Zeilen[0].Offen != openAmount(x) || k.Saldo != openAmount(x) {
+		t.Errorf("Konto: %+v, Zahlungen sagt offen %.2f", k.Zeilen, openAmount(x))
+	}
+}

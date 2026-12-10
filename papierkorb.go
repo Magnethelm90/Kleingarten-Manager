@@ -40,7 +40,9 @@ func (s *Store) papierkorbLegeLocked(art, titel, paechterID string, v any) strin
 	s.d.Papierkorb = append(s.d.Papierkorb, PapierkorbEintrag{ID: id, Art: art, Titel: titel,
 		GeloeschtAm: time.Now().Format("2006-01-02"), PaechterID: paechterID, Daten: raw})
 	if n := len(s.d.Papierkorb); n > papierkorbMax {
+		weg := append([]PapierkorbEintrag(nil), s.d.Papierkorb[:n-papierkorbMax]...)
 		s.d.Papierkorb = append([]PapierkorbEintrag(nil), s.d.Papierkorb[n-papierkorbMax:]...)
+		s.papierkorbDateienEntfernenLocked(weg) // die ältesten fallen heraus: ihre Dateien auch
 	}
 	return id
 }
@@ -171,6 +173,12 @@ func (a *App) handlePapierkorbWiederherstellen(w http.ResponseWriter, r *http.Re
 				if j == nil {
 					writeErr(w, bad(fmt.Sprintf("Das Abrechnungsjahr %d gibt es nicht mehr", x.Jahr)))
 					return
+				}
+				for _, vorhanden := range j.Ausgaben {
+					if vorhanden.ID == x.ID { // z. B. inzwischen über eine Sicherung zurückgekommen
+						writeErr(w, bad("Diese Ausgabe ist schon wieder da"))
+						return
+					}
 				}
 				j.Ausgaben = append(j.Ausgaben, x.Ausgabe)
 			}

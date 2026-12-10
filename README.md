@@ -221,7 +221,7 @@ Benutzerkonto und keine Übertragung ins Internet.
   zurückstellen, Warnung vor ungespeicherten Eingaben, Fehlermeldungen mit Knopf zur Lösung, Kartenansicht auf dem Handy, saubere
   Druckansicht und Bedienung per Tastatur (Sprunglink, Fokus).
 - **Pächterwechsel-Assistent**, **Kostenvergleich** über die Jahre mit Hinweis auf auffälligen Mehrverbrauch, **Mängel mit Foto**
-  und ein **Papierkorb** (30 Tage) für Mängel, Termine, Beschlüsse und Verträge – mit »Rückgängig« direkt nach dem Löschen.
+  und ein **Papierkorb** (30 Tage) für Mängel, Termine, Beschlüsse, Verträge und Ausgaben – mit »Rückgängig« direkt nach dem Löschen.
 - **Jahresabrechnung als Gesamt-PDF**, **Statistik** über die Jahre, **Daten aufräumen** (Dubletten und Lücken finden), **Kassenbuch-Vorlagen** für wiederkehrende Ausgaben, **Abgleich zwischen zwei Rechnern** per USB-Stick und ein **Wörterbuch** in einfachen Worten.
 - **Eigene Brieftexte:** Anrede, Grußformel, Unterschrift und die festen Sätze von Mahnung, Mängel-Aufforderung,
   Wartelisten-Briefen und Kündigungsbestätigung lassen sich unter *Einstellungen → Brieftexte* anpassen.

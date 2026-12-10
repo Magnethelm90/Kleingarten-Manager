@@ -588,7 +588,7 @@ func (s *Store) bucheLastschriftLocked(l LastschriftLauf, x LastschriftPosten, r
 				if r.BezahltAm == "" || (richtung > 0 && l.Faellig > r.BezahltAm) {
 					r.BezahltAm = l.Faellig
 				}
-				if bezahlt != round2(absf(r.Result.Gesamt)) {
+				if bezahlt != zuZahlen(r) { // nach Gutschriften, wie bei der Eingabe von Hand
 					r.BezahltBetrag = &bezahlt
 				}
 			}

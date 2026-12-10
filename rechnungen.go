@@ -351,16 +351,29 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 	if len(made) > 0 {
 		a.st.mu.Lock()
 		a.st.snapshotBackup("vor-Rechnungsausstellung")
+		ersetzt := 0
 		for _, m := range made {
 			for _, o := range a.st.d.Rechnungen {
 				if o.Jahr == year && o.PaechterID == m.rec.PaechterID && o.Status == statusGueltig {
 					o.Status = statusErsetzt
-					// Zahlungsvermerk übernehmen; der Betrag kann sich geändert haben und lässt sich ansehen und anpassen
-					m.rec.BezahltAm, m.rec.BezahltBetrag, m.rec.Notiz = o.BezahltAm, o.BezahltBetrag, o.Notiz
-					m.rec.Gutschriften = o.Gutschriften
+					// Zahlungsvermerk übernehmen, und zwar mit dem tatsächlich gezahlten Betrag: »voll bezahlt« galt
+					// für den alten Betrag. Ist der neue höher, bleibt der Rest offen; ist er niedriger, entsteht ein Guthaben.
+					m.rec.Notiz, m.rec.Gutschriften = o.Notiz, o.Gutschriften
+					m.rec.BezahltAm, m.rec.BezahltBetrag = o.BezahltAm, nil
+					if o.BezahltAm != "" {
+						if bezahlt := paidAmount(o); bezahlt != zuZahlen(m.rec) {
+							m.rec.BezahltBetrag = &bezahlt
+						}
+					}
+					ersetzt++
 				}
 			}
 			a.st.d.Rechnungen = append(a.st.d.Rechnungen, m.rec)
+		}
+		if ersetzt > 0 {
+			a.st.audit("Rechnungen %d ausgestellt: %d, davon %d neu ausgestellt (ersetzt)", year, len(made), ersetzt)
+		} else {
+			a.st.audit("Rechnungen %d ausgestellt: %d", year, len(made))
 		}
 		err := a.st.saveLocked()
 		a.st.mu.Unlock()
@@ -450,7 +463,6 @@ type paymentReq struct {
 	Notiz         string   `json:"notiz"`
 }
 
-// handlePayment vermerkt Zahlungseingang (oder nimmt ihn zurück).
 // zahlungsText beschreibt den Zahlungsvermerk einer Rechnung fürs Änderungsprotokoll, leer = nicht bezahlt.
 func zahlungsText(x *Rechnung) string {
 	if x.BezahltAm == "" {
@@ -463,6 +475,7 @@ func zahlungsText(x *Rechnung) string {
 	return fmtEUR(betrag) + " am " + germanDate(x.BezahltAm)
 }
 
+// handlePayment vermerkt Zahlungseingang (oder nimmt ihn zurück).
 func (a *App) handlePayment(w http.ResponseWriter, r *http.Request) {
 	var req paymentReq
 	if err := readJSON(w, r, &req); err != nil {
@@ -729,10 +742,7 @@ func (a *App) handlePaymentsExport(w http.ResponseWriter, r *http.Request) {
 		var paid, paidDate any
 		if x.BezahltAm != "" {
 			paidDate = germanDate(x.BezahltAm)
-			paid = absf(x.Result.Gesamt)
-			if x.BezahltBetrag != nil {
-				paid = *x.BezahltBetrag
-			}
+			paid = paidAmount(x) // tatsächlich gezahlt, nach Gutschriften
 		}
 		rows = append(rows, []xCell{
 			{x.Paechter.Mitgliedsnr, stNormal}, {x.Paechter.Name, stNormal}, {x.Nummer, stNormal}, {x.Result.Gesamt, stNum},

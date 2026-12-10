@@ -201,7 +201,7 @@ type Data struct {
 	// enthält eine vollständige Kopie der damaligen Werte.
 	Rechnungen []*Rechnung `json:"rechnungen"`
 	// AuditLog: Änderungsprotokoll (Pächter, Preise, Jahreswechsel, ...), auf die
-	// letzten 1000 Einträge begrenzt.
+	// letzten maxAuditLog (5000) Einträge begrenzt.
 	AuditLog []AuditEntry `json:"auditLog,omitempty"`
 	// GartenHistorie: Belegungshistorie je Garten (unabhängig vom Abrechnungsjahr).
 	GartenHistorie []GartenEintrag `json:"gartenHistorie,omitempty"`

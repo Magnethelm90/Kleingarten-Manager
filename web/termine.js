@@ -872,7 +872,7 @@ async function papierkorbDialog() {
   const inhalt = h('div');
   const zeichnen = () => {
     inhalt.replaceChildren(
-      h('p', { class: 'hint' }, 'Gelöschte Mängel, Termine, Beschlüsse und Verträge bleiben 30 Tage hier liegen und lassen sich zurückholen. Gelöschte Pächter bleiben, bis du sie unter »Pächter« endgültig löschst. Die Warteliste hat aus Datenschutzgründen keinen Papierkorb.'),
+      h('p', { class: 'hint' }, 'Gelöschte Mängel, Termine, Beschlüsse, Verträge und Ausgaben (samt Belegen) bleiben 30 Tage hier liegen und lassen sich zurückholen. Gelöschte Pächter bleiben, bis du sie unter »Pächter« endgültig löschst. Die Warteliste hat aus Datenschutzgründen keinen Papierkorb.'),
       !liste.length && !pliste.length ? leer('Der Papierkorb ist leer.') : h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, ['Art', 'Eintrag', 'Gelöscht', 'Noch', ''].map((t) => h('th', null, t)))),
         h('tbody', null,
@@ -896,7 +896,7 @@ async function papierkorbDialog() {
     } catch (e) { handleErr(e); }
   };
   const leeren = async () => {
-    if (!liste.length || !(await confirmBox('Mängel, Termine, Beschlüsse und Verträge im Papierkorb werden endgültig gelöscht. Pächter bleiben unberührt.', 'Papierkorb leeren', true))) return;
+    if (!liste.length || !(await confirmBox('Mängel, Termine, Beschlüsse, Verträge und Ausgaben im Papierkorb werden endgültig gelöscht, auch die Belege der Ausgaben. Pächter bleiben unberührt.', 'Papierkorb leeren', true))) return;
     try { await api('DELETE', '/api/admin/papierkorb'); await laden(); zeichnen(); } catch (e) { handleErr(e); }
   };
   zeichnen();
@@ -967,7 +967,7 @@ function adminBerichte() {
         h('button', { class: 'btn', onclick: datencheckDialog }, 'Prüfen')),
       kachel('daten', 'Abgleich zwischen zwei Rechnern', 'Kassier und Schriftführer arbeiten getrennt? Per USB-Stick bringst du beide Stände zusammen – es kommen nur neue Einträge dazu.',
         h('button', { class: 'btn', onclick: abgleichDialog }, 'Öffnen')),
-      kachel('papierkorb', 'Papierkorb', 'Gelöschte Mängel, Termine, Beschlüsse und Verträge 30 Tage lang zurückholen.',
+      kachel('papierkorb', 'Papierkorb', 'Gelöschte Mängel, Termine, Beschlüsse, Verträge und Ausgaben 30 Tage lang zurückholen.',
         h('button', { class: 'btn', onclick: papierkorbDialog }, 'Öffnen')),
       kachel('akte', 'Amtsübergabe', 'Vereinsakte für den neuen Vorstand: alle Daten und Dateien plus »Lies mich zuerst« mit Zahlen, Regeln und offenen Punkten.',
         h('button', { class: 'btn', onclick: vereinsakteErstellen }, 'Erstellen'))

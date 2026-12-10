@@ -3,9 +3,20 @@
 Stand: 10.12.2026 · Version 1.6 (Release `v1.6` veröffentlicht, PR #15 gemergt) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Sicherheitsdurchsicht und Prüfspur der Kasse (abgeschlossen, committet und gepusht: `63e442c`).
+- Zweite, gründliche Durchsicht: Geldfehler bei Gutschriften und beim Neu-Ausstellen behoben (abgeschlossen, committet und gepusht).
 
 ## Zuletzt erledigt
+- Zweite Durchsicht (10.12.2026), gefundene und behobene Fehler:
+  - Neu ausstellen einer bezahlten Rechnung mit höherem Betrag: Die neue Rechnung galt als voll bezahlt, der Unterschied verschwand. Jetzt wird der tatsächlich gezahlte Betrag übernommen (`rechnungen.go`).
+  - Rücknahme einer Gutschrift auf einer voll bezahlten Rechnung: Die Zahlung wuchs stillschweigend mit. Jetzt schreibt `zahlungFestschreiben` (`gutschrift.go`) sie vorher fest.
+  - Kontoauszug und Lastschrift verglichen mit dem Betrag ohne Gutschriften; eine Überzahlung ging verloren (`kontoauszug.go`, `sepa.go`).
+  - Beitragsübersicht (auch als PDF an Pächter), Excel-Liste »Zahlungen« und Rechnungs-E-Mail ignorierten Gutschriften (`beitragskonto.go`, `rechnungen.go`, `email.go`).
+  - Papierkorb: Beim Überlauf (über 500 Einträge) bleiben keine Belegdateien mehr liegen; doppeltes Wiederherstellen ist gesperrt (`papierkorb.go`).
+  - Protokoll ergänzt um Anfangsbestand, Versorgerwerte und das Ausstellen von Rechnungen; Grenze von 1000 auf 5000 Einträge (`maxAuditLog` in `store.go`, `model.go`, `auswertung.go`).
+  - Texte im Papierkorb-Dialog und im README nennen jetzt auch Ausgaben (`web/termine.js`, `web/admin.js`, `README.md`).
+- Weitere Prüfung ohne Befund: Verschlüsselte Sicherung (AES-GCM), Excel-Import (Zip-Bomben-Schutz), Kalender, SEPA, Update-Prüfung, Gartenakte, Kassenprüfer-Rechte, Vorauszahlungen, Jahreswechsel, atomares Speichern.
+- Go-Dateien dieser Runde: geändert `auswertung.go`, `beitragskonto.go`, `email.go`, `gutschrift.go`, `kontoauszug.go`, `model.go`, `papierkorb.go`, `pruefspur_test.go`, `rechnungen.go`, `sepa.go`, `store.go`.
+- Geprüft: `go vet`, `staticcheck`, `govulncheck`, `go test ./...`, Zufallstest (Seeds 7 und 11), `go test -race ./...` (Ergebnis folgt), ESLint; Browser: alle 26 Menüziele bei 1366 px und 390 px ohne »null«/»NaN«/Fehler, Papierkorb-Dialog und Protokoll am Handy.
 - Durchsicht auf Fehler und Sicherheitslücken: Routen, Anmeldung, Uploads, Sicherungen, Frontend (kein `innerHTML`). `govulncheck`, `staticcheck`, `vet` und ESLint ohne Befund.
 - Zahlungen im Änderungsprotokoll (eingetragen, geändert, entfernt; nur Rechnungsnummer). Ersetzte Rechnungen nehmen keine neue Zahlung an (`rechnungen.go`, `zahlungsText`).
 - Ausgaben: Protokoll für Erfassen, Ändern, Löschen, Prüfhaken und Belege. Löschen über den Papierkorb mit »Rückgängig«; die Belege bleiben, bis der Eintrag endgültig entfernt wird. Der Prüfhaken fällt bei inhaltlicher Änderung oder entferntem Beleg weg. Der Abgleich holt gelöschte Ausgaben nicht zurück (`auswertung.go`, `papierkorb.go`, `abgleich.go`, `demo.go`, `web/admin.js`).

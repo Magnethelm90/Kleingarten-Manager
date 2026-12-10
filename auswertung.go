@@ -831,6 +831,7 @@ func (a *App) handleVersorger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j.Versorger = &in
+	a.st.audit("Kasse %d: Hauptzähler- und Versorgerwerte gespeichert", year)
 	if err := a.st.saveLocked(); err != nil {
 		writeErr(w, err)
 		return
@@ -883,6 +884,19 @@ func (a *App) handleAnfangsbestand(w http.ResponseWriter, r *http.Request) {
 	if j == nil {
 		writeErr(w, notFound("Jahr nicht gefunden"))
 		return
+	}
+	betragText := func(p *float64) string {
+		if p == nil {
+			return "leer"
+		}
+		return fmtEUR(*p)
+	}
+	if alt, neu := betragText(j.Anfangsbestand), betragText(in.Betrag); alt != neu || j.AnfangAutomatisch != in.Automatisch {
+		art := "von Hand"
+		if in.Automatisch {
+			art = "folgt wieder dem Vorjahr"
+		}
+		a.st.audit("Kasse %d: Anfangsbestand %s (vorher %s), %s", year, neu, alt, art)
 	}
 	j.Anfangsbestand = in.Betrag
 	j.AnfangAutomatisch = in.Automatisch // von Hand gesetzt: folgt dem Vorjahr nicht mehr automatisch
