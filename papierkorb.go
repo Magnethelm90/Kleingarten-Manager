@@ -2,12 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"time"
 )
 
-// Papierkorb: Gelöschte Mängel, Termine, Beschlüsse und Verträge bleiben 30 Tage lang wiederherstellbar. Der Eintrag
+// Papierkorb: Gelöschte Mängel, Termine, Beschlüsse, Verträge und Ausgaben bleiben 30 Tage lang wiederherstellbar. Der Eintrag
 // wird unverändert als Abbild abgelegt und beim Wiederherstellen an seinen Platz zurückgestellt. Pächter haben ihren
 // eigenen Papierkorb (Geloescht), die Warteliste bleibt bewusst draußen: Dort bedeutet »Löschen« Datenschutz.
 
@@ -19,14 +20,14 @@ const (
 // PapierkorbEintrag ist ein gelöschter Eintrag samt Abbild.
 type PapierkorbEintrag struct {
 	ID          string          `json:"id"`
-	Art         string          `json:"art"` // mangel | termin | beschluss | vertrag
+	Art         string          `json:"art"` // mangel | termin | beschluss | vertrag | ausgabe
 	Titel       string          `json:"titel"`
 	GeloeschtAm string          `json:"geloeschtAm"` // JJJJ-MM-TT
 	PaechterID  string          `json:"paechterId,omitempty"`
 	Daten       json.RawMessage `json:"daten"`
 }
 
-var papierkorbArten = map[string]string{"mangel": "Mangel", "termin": "Termin", "beschluss": "Beschluss", "vertrag": "Vertrag"}
+var papierkorbArten = map[string]string{"mangel": "Mangel", "termin": "Termin", "beschluss": "Beschluss", "vertrag": "Vertrag", "ausgabe": "Ausgabe"}
 
 // papierkorbLegeLocked legt ein Abbild ab. Der Aufrufer hält s.mu und speichert danach.
 // Liefert die ID des Eintrags (für »Rückgängig« direkt nach dem Löschen), leer, wenn nichts abgelegt wurde.
@@ -39,7 +40,9 @@ func (s *Store) papierkorbLegeLocked(art, titel, paechterID string, v any) strin
 	s.d.Papierkorb = append(s.d.Papierkorb, PapierkorbEintrag{ID: id, Art: art, Titel: titel,
 		GeloeschtAm: time.Now().Format("2006-01-02"), PaechterID: paechterID, Daten: raw})
 	if n := len(s.d.Papierkorb); n > papierkorbMax {
+		weg := append([]PapierkorbEintrag(nil), s.d.Papierkorb[:n-papierkorbMax]...)
 		s.d.Papierkorb = append([]PapierkorbEintrag(nil), s.d.Papierkorb[n-papierkorbMax:]...)
+		s.papierkorbDateienEntfernenLocked(weg) // die ältesten fallen heraus: ihre Dateien auch
 	}
 	return id
 }
@@ -47,17 +50,42 @@ func (s *Store) papierkorbLegeLocked(art, titel, paechterID string, v any) strin
 // papierkorbAufraeumenLocked entfernt, was länger als 30 Tage liegt. Liefert true, wenn etwas entfernt wurde.
 func (s *Store) papierkorbAufraeumenLocked(heute time.Time) bool {
 	grenze := heute.AddDate(0, 0, -papierkorbTage).Format("2006-01-02")
-	var neu []PapierkorbEintrag
+	var neu, weg []PapierkorbEintrag
 	for _, e := range s.d.Papierkorb {
 		if e.GeloeschtAm >= grenze {
 			neu = append(neu, e)
+		} else {
+			weg = append(weg, e)
 		}
 	}
-	if len(neu) == len(s.d.Papierkorb) {
+	if len(weg) == 0 {
 		return false
 	}
 	s.d.Papierkorb = neu
+	s.papierkorbDateienEntfernenLocked(weg)
 	return true
+}
+
+// papierkorbDateienEntfernenLocked löscht die Dateien endgültig entfernter Einträge: Belege gelöschter Ausgaben
+// und nicht mehr verwendete Mängelfotos. Der Aufrufer hält s.mu und hat die Einträge schon aus dem Papierkorb genommen.
+func (s *Store) papierkorbDateienEntfernenLocked(weg []PapierkorbEintrag) {
+	fotos := false
+	for _, e := range weg {
+		switch e.Art {
+		case "ausgabe":
+			var x ausgabeImPapierkorb
+			if json.Unmarshal(e.Daten, &x) == nil {
+				for _, b := range x.Belege {
+					s.entferneBeleg(b)
+				}
+			}
+		case "mangel":
+			fotos = true
+		}
+	}
+	if fotos {
+		s.fotosAufraeumenLocked()
+	}
 }
 
 // papierkorbPersonEntfernen löscht Abbilder, die an der Person hängen (Datenschutz).
@@ -138,6 +166,22 @@ func (a *App) handlePapierkorbWiederherstellen(w http.ResponseWriter, r *http.Re
 			if err = json.Unmarshal(e.Daten, &v); err == nil {
 				d.Vertraege = append(d.Vertraege, v)
 			}
+		case "ausgabe":
+			var x ausgabeImPapierkorb
+			if err = json.Unmarshal(e.Daten, &x); err == nil {
+				j := d.Jahre[yearKey(x.Jahr)]
+				if j == nil {
+					writeErr(w, bad(fmt.Sprintf("Das Abrechnungsjahr %d gibt es nicht mehr", x.Jahr)))
+					return
+				}
+				for _, vorhanden := range j.Ausgaben {
+					if vorhanden.ID == x.ID { // z. B. inzwischen über eine Sicherung zurückgekommen
+						writeErr(w, bad("Diese Ausgabe ist schon wieder da"))
+						return
+					}
+				}
+				j.Ausgaben = append(j.Ausgaben, x.Ausgabe)
+			}
 		default:
 			err = bad("Unbekannte Art")
 		}
@@ -157,7 +201,9 @@ func (a *App) handlePapierkorbLeeren(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
 	n := len(a.st.d.Papierkorb)
+	weg := a.st.d.Papierkorb
 	a.st.d.Papierkorb = nil
+	a.st.papierkorbDateienEntfernenLocked(weg)
 	a.st.fotosAufraeumenLocked()
 	a.st.audit("Papierkorb geleert (%d Einträge)", n)
 	a.speichernUndAntworten(w, map[string]int{"entfernt": n})

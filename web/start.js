@@ -203,6 +203,18 @@ function seiteWiederherstellen() {
 
 // »Was hat sich geändert?«: einmal nach einem Update. Die letzte gesehene Version merkt sich der Browser.
 const NEUERUNGEN = [
+  { version: '1.6.1', punkte: [
+    'Zahlungen und Ausgaben stehen jetzt im Änderungsprotokoll: wer wann welchen Betrag eingetragen, geändert oder entfernt hat.',
+    'Gelöschte Ausgaben kommen samt Belegen in den Papierkorb und lassen sich 30 Tage lang zurückholen.',
+    'Ändert sich nach der Kassenprüfung Betrag, Datum oder Beschreibung einer Ausgabe oder wird ein Beleg entfernt, verschwindet der Prüfhaken.',
+    'Eine ersetzte Rechnung nimmt keine neue Zahlung mehr an – die gehört zur aktuellen Rechnung.',
+    'Korrigiert: Wird eine bezahlte Rechnung mit höherem Betrag neu ausgestellt, bleibt der Unterschied jetzt offen (bisher galt sie als voll bezahlt).',
+    'Korrigiert: Gutschriften werden überall abgezogen – beim Zurücknehmen einer Gutschrift, beim Kontoauszug, bei der Lastschrift, in der Beitragsübersicht, in der Excel-Liste »Zahlungen« und in der Rechnungs-E-Mail.',
+    'Das Änderungsprotokoll behält jetzt die letzten 5000 Einträge, außerdem Anfangsbestand, Versorgerwerte und das Ausstellen von Rechnungen.',
+    'Falsche Passwörter beim Kassenprüfer-Zugang sperren den Admin nicht mehr aus; Anmelden und Passwort ändern halten das Programm nicht mehr an.',
+    'Oben links gibt es einen Zurück-Knopf zur vorherigen Seite; ein Klick auf den Vereinsnamen führt zur Übersicht.',
+    'Wurde die Einrichtung einmal gespeichert, verschwindet der Knopf »Programm einrichten« von der Übersicht (in den Einstellungen bleibt der Assistent).',
+  ] },
   { version: '1.6', punkte: [
     'Ratenplan, Gutschrift und Zahlung stehen in einem gemeinsamen Dialog.',
     'Mahn-Vorschlag auf der Seite »Zahlungen«: zeigt, wer jetzt eine Erinnerung oder Mahnung bekommen sollte.',

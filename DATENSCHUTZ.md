@@ -152,8 +152,9 @@ geprüft werden muss. Beim endgültigen Löschen einer Person werden diese Merkz
 
 **Mängelfotos und Papierkorb:** Zu einem Mangel kann ein Foto hinterlegt werden (Ordner `Maengelfotos/`). Beim Hochladen wird
 das Bild neu kodiert: Standort- und Kameradaten (EXIF) fallen weg, die Größe wird begrenzt. Das Foto soll nur den Mangel zeigen,
-keine Personen. Es erscheint im Schreiben an den Pächter. Gelöschte Mängel, Termine, Beschlüsse und Verträge liegen 30 Tage im
-Papierkorb (Bereich »Berichte & Meldungen«) und werden danach entfernt; ein Mangel behält dort sein Foto. Fotodateien ohne
+keine Personen. Es erscheint im Schreiben an den Pächter. Gelöschte Mängel, Termine, Beschlüsse, Verträge und Ausgaben liegen 30 Tage im
+Papierkorb (Bereich »Berichte & Meldungen«) und werden danach entfernt; ein Mangel behält dort sein Foto, eine Ausgabe ihre
+Belege (die Belegdateien werden erst mit dem Eintrag endgültig gelöscht). Fotodateien ohne
 zugehörigen Mangel oder Papierkorbeintrag werden automatisch gelöscht. Beim endgültigen Löschen einer Person verschwinden
 ihre Mängel samt Foto auch aus dem Papierkorb. Die Fotos sind nicht in den JSON-Sicherungen enthalten, wohl aber in der
 Vereinsakte (Momentaufnahme des Datenordners). Die Warteliste hat bewusst keinen Papierkorb.
@@ -163,6 +164,7 @@ Vereinsakte (Momentaufnahme des Datenordners). Die Warteliste hat bewusst keinen
 **Wiederherstellungs-Probe, Mängel-Fahrplan, Arbeitsstunden:** Die Probe speichert nur Datum und Ergebnis. Der
 Mängel-Fahrplan speichert nur, an welchem Tag welches Schreiben verschickt wurde. Nachgetragene Stunden stehen bei
 der Ablesung des Pächters und im Änderungsprotokoll (mit Gartennummer, ohne Namen).
+Zahlungen erscheinen im Änderungsprotokoll nur mit Rechnungsnummer, Betrag und Datum, ohne Namen.
 
 **Begehungen:** Geschätzte Flächenanteile (Drittelregelung) gehören zum Pächter, der den Garten damals hatte; sie
 stehen in der Auskunft und werden mit der Person gelöscht.

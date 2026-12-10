@@ -557,6 +557,8 @@ async function einrichtungsAssistent() {
         await api('PUT', '/api/admin/sepa/einstellungen', { ...d.einstellungen, aktiv: sepaCb.checked });
       }
     } catch (e) { handleErr(e); return false; }
+    // merken: die Übersicht bietet die Einrichtung danach nicht mehr an
+    try { await api('POST', '/api/admin/einrichtung-fertig'); st.einrichtungFertig = true; } catch (e) { /* nicht schlimm: der Knopf bleibt dann nur stehen */ }
     toast('Einrichtung gespeichert', 'ok');
     return true;
   };
@@ -1020,7 +1022,9 @@ function ausgabeDialogEinmal(a, vorlage) {
     isNew ? null : { label: 'Löschen', cls: 'danger', value: 'del', action: async () => {
       const ok = await confirmBox(`Ausgabe „${a.beschreibung}“ (${eur(a.betrag)}) wirklich löschen?`, 'Löschen', true);
       if (!ok) return false;
-      try { await api('DELETE', `/api/admin/ausgaben/${a.id}?year=${S.kasseYear}`); } catch (e) { handleErr(e); return false; }
+      let r;
+      try { r = await api('DELETE', `/api/admin/ausgaben/${a.id}?year=${S.kasseYear}`); } catch (e) { handleErr(e); return false; }
+      geloeschtToast(r, 'Ausgabe', refreshKasse);
     } },
     isNew ? { label: 'Speichern und nächste', value: 'weiter', action: speichern } : null,
     { label: 'Speichern', cls: 'primary', value: true, action: speichern },
@@ -1696,7 +1700,7 @@ function adminProtokoll() {
   const fmtZeit = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ''); };
   const rows = S.protokoll.map((e) => h('tr', null, h('td', { class: 'mono', style: 'white-space:nowrap' }, fmtZeit(e.zeit)), h('td', null, e.aktion)));
   return h('div', null,
-    h('p', { class: 'hint' }, 'Wer wann welchen Pächter oder welche Preise geändert hat. Da es nur ein gemeinsames Admin-Passwort gibt, wird nicht festgehalten, welche Person es war – nur Zeitpunkt und Art der Änderung. Die letzten 1000 Einträge bleiben erhalten.'),
+    h('p', { class: 'hint' }, 'Wer wann Pächter, Preise, Zahlungen oder Ausgaben geändert hat. Da es nur ein gemeinsames Admin-Passwort gibt, wird nicht festgehalten, welche Person es war – nur Zeitpunkt und Art der Änderung. Die letzten 5000 Einträge bleiben erhalten.'),
     h('div', { class: 'card tablewrap', style: 'max-height:520px' }, h('table', { class: 'data' },
       h('thead', null, h('tr', null, h('th', null, 'Zeitpunkt'), h('th', null, 'Änderung'))),
       h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: 2, class: 'empty' }, 'Noch keine Einträge.'))))));

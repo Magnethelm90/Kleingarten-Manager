@@ -529,7 +529,7 @@ func (a *App) handleAuskunft(w http.ResponseWriter, r *http.Request) {
 	}
 	name := safeName("Datenauskunft_"+res.Stammdaten.Mitgliedsnr, 60) + ".json"
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	dateiKopf(w, "attachment", name)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(raw)
 }

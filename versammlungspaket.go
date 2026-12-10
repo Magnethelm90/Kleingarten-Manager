@@ -96,7 +96,7 @@ func (a *App) handleVersammlungspaket(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Unlock()
 	name := safeName("Versammlungspaket_"+t.Titel+"_"+t.Datum, 100) + ".zip"
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	dateiKopf(w, "attachment", name)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes())
 }

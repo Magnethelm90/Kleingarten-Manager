@@ -588,7 +588,7 @@ func (s *Store) bucheLastschriftLocked(l LastschriftLauf, x LastschriftPosten, r
 				if r.BezahltAm == "" || (richtung > 0 && l.Faellig > r.BezahltAm) {
 					r.BezahltAm = l.Faellig
 				}
-				if bezahlt != round2(absf(r.Result.Gesamt)) {
+				if bezahlt != zuZahlen(r) { // nach Gutschriften, wie bei der Eingabe von Hand
 					r.BezahltBetrag = &bezahlt
 				}
 			}
@@ -732,7 +732,7 @@ func (a *App) handleLaufXML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	dateiKopf(w, "attachment", name)
 	_, _ = w.Write(raw)
 }
 

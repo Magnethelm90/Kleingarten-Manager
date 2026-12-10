@@ -486,7 +486,7 @@ func (a *App) handleKontoauszugBuchen(w http.ResponseWriter, r *http.Request) {
 			x.BezahltAm = z.Datum
 		}
 		x.BezahltBetrag = nil
-		if bezahlt != round2(absf(x.Result.Gesamt)) {
+		if bezahlt != zuZahlen(x) { // nach Gutschriften: wer den alten Betrag überweist, hat zu viel gezahlt
 			x.BezahltBetrag = &bezahlt // nur bei Teil- oder Mehrzahlung speichern, wie bei der Eingabe von Hand
 		}
 	}

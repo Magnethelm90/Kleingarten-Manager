@@ -185,7 +185,7 @@ func (a *App) handleAblesebogen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="Ablesebogen_%d.pdf"`, year))
+	dateiKopf(w, "inline", fmt.Sprintf("Ablesebogen_%d.pdf", year))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pdf)
 }

@@ -43,8 +43,7 @@ func (s *statischerServer) laden(name string) *statischeDatei {
 	}
 	roh, err := fs.ReadFile(s.fsys, name)
 	if err != nil {
-		s.dateien[name] = nil
-		return nil
+		return nil // Fehlendes nicht merken: sonst wüchse der Speicher mit jeder ausgedachten Adresse
 	}
 	sum := sha256.Sum256(roh)
 	d := &statischeDatei{roh: roh, etag: `"` + hex.EncodeToString(sum[:10]) + `"`, typ: mime.TypeByExtension(path.Ext(name))}

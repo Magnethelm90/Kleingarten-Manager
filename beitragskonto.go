@@ -59,15 +59,9 @@ func (s *Store) beitragskontoLocked(id string) (beitragskonto, bool) {
 			continue
 		}
 		betrag := r.Result.Gesamt
-		gesamt := math.Abs(betrag)
-		bezahlt := 0.0
-		if r.BezahltAm != "" {
-			bezahlt = gesamt
-			if r.BezahltBetrag != nil {
-				bezahlt = *r.BezahltBetrag
-			}
-		}
-		offen := runde2(gesamt - bezahlt)
+		// nach Gutschriften, wie auf der Seite »Zahlungen« (zuZahlen, paidAmount)
+		offen := runde2(zuZahlen(r) - paidAmount(r))
+		bezahlt := paidAmount(r)
 		if offen < 0 {
 			offen = 0
 		}

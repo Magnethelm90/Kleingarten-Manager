@@ -163,6 +163,6 @@ func (a *App) handleJahresmeldung(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="Jahresmeldung_%d.xlsx"`, m.Jahr))
+	dateiKopf(w, "attachment", fmt.Sprintf("Jahresmeldung_%d.xlsx", m.Jahr))
 	_, _ = w.Write(data)
 }

@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"strings"
 
 	"github.com/go-pdf/fpdf"
 )
@@ -21,7 +23,7 @@ func (a *App) pdfAnzeigen(bau pdfErzeuger) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/pdf")
-		w.Header().Set("Content-Disposition", `inline; filename="`+name+`"`)
+		dateiKopf(w, "inline", name)
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(pdf)
 	}
@@ -78,3 +80,40 @@ func pdfBytes(pdf *fpdf.Fpdf) (out []byte, err error) {
 }
 
 var langeWochentage = []string{"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"}
+
+// dateiKopf setzt den Content-Disposition-Kopf einer Datei-Antwort (art: "inline" oder "attachment"). Der Name
+// steht zweimal darin: als reiner ASCII-Ersatz (Umlaute umschrieben) für alte Programme und nach RFC 6266/5987
+// UTF-8-kodiert, damit »Rechnung_…_Müller.pdf« in jedem Browser richtig ankommt. Anführungszeichen,
+// Backslash und Steuerzeichen kommen in keiner der beiden Fassungen vor.
+func dateiKopf(w http.ResponseWriter, art, name string) {
+	w.Header().Set("Content-Disposition", art+`; filename="`+dateinameASCII(name)+`"; filename*=UTF-8''`+dateinameKodiert(name))
+}
+
+var umschrift = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss", "–", "-", "—", "-")
+
+func dateinameASCII(name string) string {
+	var b strings.Builder
+	for _, r := range umschrift.Replace(name) {
+		switch {
+		case r < 0x20 || r >= 0x7f || r == '"' || r == '\\':
+			b.WriteByte('_')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// dateinameKodiert kodiert nach RFC 5987: nur attr-char bleibt stehen, alles andere wird zu %XX (UTF-8-Bytes).
+func dateinameKodiert(name string) string {
+	const erlaubt = "!#$&+-.^_`|~"
+	var b strings.Builder
+	for _, c := range []byte(name) {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte(erlaubt, c) >= 0 {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}

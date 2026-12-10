@@ -154,7 +154,7 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			have[a.ID] = true
 		}
 		for _, a := range ij.Ausgaben {
-			if a.ID == "" || have[a.ID] {
+			if a.ID == "" || have[a.ID] || geloescht[a.ID] {
 				dAus++
 				continue
 			}
@@ -314,7 +314,7 @@ func (a *App) handleAbgleichExport(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	d := a.st.abgleichExportLocked()
 	a.st.mu.Unlock()
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="Abgleich_%s.json"`, time.Now().Format("2006-01-02")))
+	dateiKopf(w, "attachment", fmt.Sprintf("Abgleich_%s.json", time.Now().Format("2006-01-02")))
 	writeJSON(w, 200, d)
 }
 

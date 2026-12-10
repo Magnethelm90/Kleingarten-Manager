@@ -47,7 +47,10 @@ func rechnungsMail(r *Rechnung) (betreff, text string) {
 	fmt.Fprintf(&b, "anbei erhalten Sie Ihre Jahresabrechnung %d (Rechnungs-Nr. %s) als PDF-Datei.\n\n", r.Jahr, r.Nummer)
 	switch g := r.Result.Gesamt; {
 	case g > 0:
-		fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s bis zum %s auf folgendes Konto:\n", fmtEUR(g), germanDate(s.Zahlungsziel))
+		if len(r.Gutschriften) > 0 { // nach einer Gutschrift ist weniger zu zahlen als auf der Rechnung steht
+			fmt.Fprintf(&b, "Nach Abzug der Gutschrift beträgt der Rechnungsbetrag noch %s.\n", fmtEUR(zuZahlen(r)))
+		}
+		fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s bis zum %s auf folgendes Konto:\n", fmtEUR(zuZahlen(r)), germanDate(s.Zahlungsziel))
 		if s.BankName != "" {
 			fmt.Fprintf(&b, "%s\n", s.BankName)
 		}

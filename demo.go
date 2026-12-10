@@ -347,6 +347,7 @@ func (s *Store) entferneBeispieldaten() {
 			}
 		}
 	}
+	s.papierkorbDateienEntfernenLocked(s.d.Papierkorb)
 	alt := s.d
 	s.d = newData()
 	s.d.Admin, s.d.PruefAuth, s.d.TutorialGesehen = alt.Admin, alt.PruefAuth, alt.TutorialGesehen

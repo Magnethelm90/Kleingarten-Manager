@@ -154,7 +154,7 @@ func (a *App) handleDruckPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="Rechnungen_%d_Postversand.pdf"`, year))
+	dateiKopf(w, "inline", fmt.Sprintf("Rechnungen_%d_Postversand.pdf", year))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pdf)
 }

@@ -212,12 +212,16 @@ func schreibeAtomar(path string, data []byte, perm os.FileMode) error {
 
 func (s *Store) backupDir() string { return filepath.Join(s.dir, "Sicherungen") }
 
-// audit hängt einen Eintrag ans Änderungsprotokoll an (höchstens 1000 behalten).
+// maxAuditLog: so viele Einträge behält das Änderungsprotokoll. Da Zahlungen und Ausgaben einzeln erscheinen,
+// reicht das bei 100 Gärten für mehrere Jahre, also über mindestens eine Kassenprüfung hinaus.
+const maxAuditLog = 5000
+
+// audit hängt einen Eintrag ans Änderungsprotokoll an (höchstens maxAuditLog behalten).
 // Der Aufrufer hält s.mu; speichert nicht selbst, das übernimmt der anschließende saveLocked.
 func (s *Store) audit(format string, args ...any) {
 	s.d.AuditLog = append(s.d.AuditLog, AuditEntry{Zeit: time.Now().Format(time.RFC3339), Aktion: fmt.Sprintf(format, args...)})
-	if n := len(s.d.AuditLog); n > 1000 {
-		s.d.AuditLog = s.d.AuditLog[n-1000:]
+	if n := len(s.d.AuditLog); n > maxAuditLog {
+		s.d.AuditLog = append([]AuditEntry(nil), s.d.AuditLog[n-maxAuditLog:]...)
 	}
 }
 

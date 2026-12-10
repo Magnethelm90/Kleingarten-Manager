@@ -73,7 +73,7 @@ func (a *App) handleAblesungHandy(w http.ResponseWriter, r *http.Request) {
 	_ = a.st.saveLocked()
 	a.st.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="Ablesung_%d.html"`, d.Jahr))
+	dateiKopf(w, "attachment", fmt.Sprintf("Ablesung_%d.html", d.Jahr))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(seite))
 }
