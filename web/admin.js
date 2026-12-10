@@ -1022,7 +1022,9 @@ function ausgabeDialogEinmal(a, vorlage) {
     isNew ? null : { label: 'Löschen', cls: 'danger', value: 'del', action: async () => {
       const ok = await confirmBox(`Ausgabe „${a.beschreibung}“ (${eur(a.betrag)}) wirklich löschen?`, 'Löschen', true);
       if (!ok) return false;
-      try { await api('DELETE', `/api/admin/ausgaben/${a.id}?year=${S.kasseYear}`); } catch (e) { handleErr(e); return false; }
+      let r;
+      try { r = await api('DELETE', `/api/admin/ausgaben/${a.id}?year=${S.kasseYear}`); } catch (e) { handleErr(e); return false; }
+      geloeschtToast(r, 'Ausgabe', refreshKasse);
     } },
     isNew ? { label: 'Speichern und nächste', value: 'weiter', action: speichern } : null,
     { label: 'Speichern', cls: 'primary', value: true, action: speichern },

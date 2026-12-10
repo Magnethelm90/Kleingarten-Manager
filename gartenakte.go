@@ -560,7 +560,7 @@ func (a *App) handleWertermittlungPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", `inline; filename="`+name+`"`)
+	dateiKopf(w, "inline", name)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pdf)
 }

@@ -57,10 +57,75 @@ type App struct {
 	// (sonst könnten zwei Anfragen dieselbe Versionsnummer vergeben).
 	imu sync.Mutex
 
-	lmu       sync.Mutex
+	// Fehlversuche getrennt je Zugang: Wer das Prüfer-Passwort falsch tippt, sperrt nicht den Admin aus.
+	adminSperre fehlversuche
+	pruefSperre fehlversuche
+}
+
+// fehlversuche zählt falsche Passwörter eines Zugangs. Nach fünf Fehlversuchen ist der Zugang gesperrt; die
+// Sperrzeit verdoppelt sich mit jeder Serie (30 s, 1 min, 2 min … höchstens 15 min).
+type fehlversuche struct {
+	mu        sync.Mutex
 	failures  int
 	strikes   uint
 	lockUntil time.Time
+}
+
+// pruefe führt die Passwortprüfung unter der eigenen Sperre aus. So laufen Anmeldungen nacheinander, und niemand
+// kann die Sperre mit vielen gleichzeitigen Anfragen umgehen; die Datensperre s.mu bleibt dabei frei, das übrige
+// Programm läuft weiter. warten > 0 heißt: gesperrt, check wurde nicht aufgerufen.
+func (f *fehlversuche) pruefe(check func() bool) (ok bool, warten time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if time.Now().Before(f.lockUntil) {
+		return false, max(time.Until(f.lockUntil).Round(time.Second), time.Second)
+	}
+	if check() {
+		f.failures, f.strikes = 0, 0
+		return true, 0
+	}
+	f.failures++
+	if f.failures >= 5 {
+		d := min(30*time.Second<<f.strikes, 15*time.Minute)
+		if f.strikes < 10 {
+			f.strikes++
+		}
+		f.lockUntil = time.Now().Add(d)
+		f.failures = 0
+	}
+	return false, 0
+}
+
+func zuVieleFehlversuche(w http.ResponseWriter, warten time.Duration) {
+	writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Zu viele Fehlversuche. Bitte %s warten.", warten)})
+}
+
+// passwortAuth berechnet Salz und Hash für ein neues Passwort (rechenintensiv, nicht unter s.mu aufrufen).
+func passwortAuth(pw string) AdminAuth {
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
+	const iter = 600000
+	return AdminAuth{Salt: hex.EncodeToString(salt), Iter: iter, Hash: hashPassword(pw, salt, iter)}
+}
+
+// neuesPasswortPruefen prüft Länge und Größe eines neuen Passworts.
+func neuesPasswortPruefen(pw string) error {
+	if len([]rune(pw)) < 8 {
+		return bad("Das Passwort muss mindestens 8 Zeichen haben")
+	}
+	if len(pw) > 200 {
+		return bad("Das Passwort ist zu lang")
+	}
+	return nil
+}
+
+// sitzungenAufraeumen entfernt abgelaufene Sitzungen. Der Aufrufer hält die passende Sperre.
+func sitzungenAufraeumen(m map[string]time.Time, jetzt time.Time) {
+	for k, exp := range m {
+		if jetzt.After(exp) {
+			delete(m, k)
+		}
+	}
 }
 
 // ---------------------------------------------------------------- Helfer
@@ -280,6 +345,7 @@ func (a *App) startPruefSession(w http.ResponseWriter) {
 	if a.psessions == nil {
 		a.psessions = map[string]time.Time{}
 	}
+	sitzungenAufraeumen(a.psessions, time.Now())
 	a.psessions[tok] = time.Now().Add(4 * time.Hour)
 	a.pmu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: "ga_pruef_session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
@@ -306,45 +372,29 @@ func (a *App) handlePruefLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.st.mu.Lock()
-	has := a.hasPruefPassword()
-	a.lmu.Lock()
-	if time.Now().Before(a.lockUntil) {
-		wait := time.Until(a.lockUntil).Round(time.Second)
-		a.lmu.Unlock()
-		a.st.mu.Unlock()
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Zu viele Fehlversuche. Bitte %s warten.", wait)})
-		return
-	}
-	a.lmu.Unlock()
-	if !has {
-		a.st.mu.Unlock()
+	auth := a.st.d.PruefAuth
+	a.st.mu.Unlock()
+	if auth.Hash == "" {
 		writeErr(w, notFound("Der Kassenprüfer-Zugang ist nicht eingerichtet"))
 		return
 	}
-	ok := checkPasswordAgainst(a.st.d.PruefAuth, in.Password)
-	a.st.mu.Unlock()
+	ok, warten := a.pruefSperre.pruefe(func() bool { return checkPasswordAgainst(auth, in.Password) })
+	if warten > 0 {
+		zuVieleFehlversuche(w, warten)
+		return
+	}
 	if !ok {
-		a.lmu.Lock()
-		a.failures++
-		if a.failures >= 5 {
-			d := 30 * time.Second << a.strikes
-			if d > 15*time.Minute {
-				d = 15 * time.Minute
-			}
-			if a.strikes < 10 {
-				a.strikes++
-			}
-			a.lockUntil = time.Now().Add(d)
-			a.failures = 0
-		}
-		a.lmu.Unlock()
 		time.Sleep(700 * time.Millisecond)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Falsches Passwort"})
 		return
 	}
-	a.lmu.Lock()
-	a.failures, a.strikes = 0, 0
-	a.lmu.Unlock()
+	a.st.mu.Lock()
+	gleich := a.st.d.PruefAuth == auth // währenddessen geändert? Dann gilt das alte Passwort nicht mehr.
+	a.st.mu.Unlock()
+	if !gleich {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Das Passwort wurde gerade geändert. Bitte noch einmal anmelden"})
+		return
+	}
 	a.startPruefSession(w)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -370,24 +420,20 @@ func (a *App) handlePruefPassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	neu := AdminAuth{}
+	if in.New != "" {
+		if err := neuesPasswortPruefen(in.New); err != nil {
+			writeErr(w, err)
+			return
+		}
+		neu = passwortAuth(in.New) // rechenintensiv: vor der Datensperre
+	}
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
+	a.st.d.PruefAuth = neu
 	if in.New == "" {
-		a.st.d.PruefAuth = AdminAuth{}
 		a.st.audit("Kassenprüfer-Passwort entfernt")
 	} else {
-		if len([]rune(in.New)) < 8 {
-			writeErr(w, bad("Das Passwort muss mindestens 8 Zeichen haben"))
-			return
-		}
-		if len(in.New) > 200 {
-			writeErr(w, bad("Das Passwort ist zu lang"))
-			return
-		}
-		salt := make([]byte, 16)
-		_, _ = rand.Read(salt)
-		const iter = 600000
-		a.st.d.PruefAuth = AdminAuth{Salt: hex.EncodeToString(salt), Iter: iter, Hash: hashPassword(in.New, salt, iter)}
 		a.st.audit("Kassenprüfer-Passwort gesetzt oder geändert")
 	}
 	if err := a.st.saveLocked(); err != nil {
@@ -432,8 +478,6 @@ func checkPasswordAgainst(auth AdminAuth, pw string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(auth.Hash)) == 1
 }
 
-func (a *App) checkPassword(pw string) bool { return checkPasswordAgainst(a.st.d.Admin, pw) }
-
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password string `json:"password"`
@@ -442,45 +486,28 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	// Sperre und Prüfung laufen unter einer gemeinsamen Sperre. So kann niemand mit vielen
-	// gleichzeitigen Anfragen die Fehlversuchs-Sperre umgehen.
+	// Die Prüfung läuft unter der Fehlversuchs-Sperre des Admin-Zugangs (eine Anmeldung nach der anderen), aber
+	// nicht unter der Datensperre: Das Rechnen am Passwort hält das übrige Programm nicht an.
 	a.st.mu.Lock()
-	has := a.hasPassword()
-	a.lmu.Lock()
-	if time.Now().Before(a.lockUntil) {
-		wait := time.Until(a.lockUntil).Round(time.Second)
-		a.lmu.Unlock()
-		a.st.mu.Unlock()
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Zu viele Fehlversuche. Bitte %s warten.", wait)})
+	auth := a.st.d.Admin
+	a.st.mu.Unlock()
+	ok, warten := a.adminSperre.pruefe(func() bool { return auth.Hash == "" || checkPasswordAgainst(auth, in.Password) })
+	if warten > 0 {
+		zuVieleFehlversuche(w, warten)
 		return
 	}
-	a.lmu.Unlock()
-	ok := has && a.checkPassword(in.Password)
-	if has && !ok {
-		a.lmu.Lock()
-		a.failures++
-		if a.failures >= 5 {
-			// Sperrzeit verdoppelt sich mit jeder Serie: 30 s, 1 min, 2 min ... höchstens 15 min
-			d := 30 * time.Second << a.strikes
-			if d > 15*time.Minute {
-				d = 15 * time.Minute
-			}
-			if a.strikes < 10 {
-				a.strikes++
-			}
-			a.lockUntil = time.Now().Add(d)
-			a.failures = 0
-		}
-		a.lmu.Unlock()
-		a.st.mu.Unlock()
+	if !ok {
 		time.Sleep(700 * time.Millisecond)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Falsches Passwort"})
 		return
 	}
+	a.st.mu.Lock()
+	gleich := a.st.d.Admin == auth // währenddessen geändert? Dann gilt das alte Passwort nicht mehr.
 	a.st.mu.Unlock()
-	a.lmu.Lock()
-	a.failures, a.strikes = 0, 0
-	a.lmu.Unlock()
+	if !gleich {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Das Passwort wurde gerade geändert. Bitte noch einmal anmelden"})
+		return
+	}
 	a.startSession(w)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -490,6 +517,7 @@ func (a *App) startSession(w http.ResponseWriter) {
 	_, _ = rand.Read(b)
 	tok := hex.EncodeToString(b)
 	a.smu.Lock()
+	sitzungenAufraeumen(a.sessions, time.Now())
 	a.sessions[tok] = time.Now().Add(4 * time.Hour)
 	a.smu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: "ga_session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
@@ -515,35 +543,44 @@ func (a *App) handlePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	// Die Passwörter werden außerhalb der Datensperre geprüft und berechnet; vor dem Speichern wird nachgesehen,
+	// ob inzwischen jemand anderes das Passwort geändert hat.
 	a.st.mu.Lock()
-	defer a.st.mu.Unlock()
-	if a.hasPassword() {
+	alt := a.st.d.Admin
+	a.st.mu.Unlock()
+	if alt.Hash != "" {
 		if !a.sessionValid(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Bitte im Admin-Bereich anmelden"})
 			return
 		}
-		if !a.checkPassword(in.Old) {
+		ok, warten := a.adminSperre.pruefe(func() bool { return checkPasswordAgainst(alt, in.Old) })
+		if warten > 0 {
+			zuVieleFehlversuche(w, warten)
+			return
+		}
+		if !ok {
 			time.Sleep(700 * time.Millisecond)
 			writeErr(w, bad("Das bisherige Passwort stimmt nicht"))
 			return
 		}
 	}
+	neu := AdminAuth{}
+	if in.New != "" {
+		if err := neuesPasswortPruefen(in.New); err != nil {
+			writeErr(w, err)
+			return
+		}
+		neu = passwortAuth(in.New)
+	}
+	a.st.mu.Lock()
+	defer a.st.mu.Unlock()
+	if a.st.d.Admin != alt {
+		writeErr(w, bad("Das Passwort wurde gerade an anderer Stelle geändert. Bitte noch einmal versuchen"))
+		return
+	}
+	a.st.d.Admin = neu
 	if in.New == "" {
-		a.st.d.Admin = AdminAuth{}
 		a.st.d.AllesGeschuetzt = false
-	} else {
-		if len([]rune(in.New)) < 8 {
-			writeErr(w, bad("Das Passwort muss mindestens 8 Zeichen haben"))
-			return
-		}
-		if len(in.New) > 200 {
-			writeErr(w, bad("Das Passwort ist zu lang"))
-			return
-		}
-		salt := make([]byte, 16)
-		_, _ = rand.Read(salt)
-		const iter = 600000
-		a.st.d.Admin = AdminAuth{Salt: hex.EncodeToString(salt), Iter: iter, Hash: hashPassword(in.New, salt, iter)}
 	}
 	if in.New == "" {
 		a.st.audit("Admin-Passwort entfernt")
@@ -1569,7 +1606,7 @@ func (a *App) handleInvoice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", `inline; filename="`+invoiceFileName(settings, p)+`"`)
+	dateiKopf(w, "inline", invoiceFileName(settings, p))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pdf)
 }
@@ -1593,7 +1630,7 @@ func (a *App) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="Jahresuebersicht_%d.xlsx"`, year))
+	dateiKopf(w, "attachment", fmt.Sprintf("Jahresuebersicht_%d.xlsx", year))
 	_, _ = w.Write(data)
 }
 
@@ -1606,7 +1643,7 @@ func (a *App) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+appID+`-sicherung-`+time.Now().Format("2006-01-02")+`.json"`)
+	dateiKopf(w, "attachment", appID+"-sicherung-"+time.Now().Format("2006-01-02")+".json")
 	_, _ = w.Write(raw)
 }
 
@@ -1729,6 +1766,14 @@ func (a *App) handleOpenFolder(w http.ResponseWriter, r *http.Request) {
 	case "rechnungen":
 		dir = filepath.Join(a.st.dir, "Rechnungen")
 		if in.Year > 0 {
+			// nur Jahre, die es gibt – sonst ließen sich beliebige leere Ordner anlegen
+			a.st.mu.Lock()
+			_, ok := a.st.d.Jahre[yearKey(in.Year)]
+			a.st.mu.Unlock()
+			if !ok {
+				writeErr(w, notFound("Jahr nicht gefunden"))
+				return
+			}
 			dir = filepath.Join(dir, strconv.Itoa(in.Year))
 		}
 	case "sicherungen":

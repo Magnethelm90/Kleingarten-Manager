@@ -179,7 +179,7 @@ func (a *App) handleSitzungSpeichern(w http.ResponseWriter, r *http.Request) {
 			Enthaltung: p.Beschluss.Enthaltung, Ergebnis: p.Beschluss.Ergebnis, Text: "Protokoll, TOP " + fmt.Sprint(i+1) + ": " + p.Titel}
 		if j := a.st.beschlussIndexLocked(b.ID); j >= 0 {
 			b.Nummer, b.Stichworte = a.st.d.Beschluesse[j].Nummer, a.st.d.Beschluesse[j].Stichworte
-			if b.Nummer == "" || !strings.Contains(b.Nummer, t.Datum[:4]) || a.st.d.Beschluesse[j].Gremium != b.Gremium {
+			if b.Nummer == "" || len(t.Datum) < 4 || !strings.Contains(b.Nummer, t.Datum[:4]) || a.st.d.Beschluesse[j].Gremium != b.Gremium {
 				b.Nummer = a.st.beschlussNummerLocked(b)
 			}
 			a.st.d.Beschluesse[j] = b

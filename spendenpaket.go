@@ -121,7 +121,7 @@ func (a *App) handleSpendenJahrespaket(w http.ResponseWriter, r *http.Request) {
 	_ = a.st.saveLocked()
 	a.st.mu.Unlock()
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="Zuwendungsbestaetigungen_`+strconv.Itoa(jahr)+`.zip"`)
+	dateiKopf(w, "attachment", "Zuwendungsbestaetigungen_"+strconv.Itoa(jahr)+".zip")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes())
 }

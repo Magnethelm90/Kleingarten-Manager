@@ -261,7 +261,7 @@ func (a *App) handleBewerberAuskunft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="Datenauskunft_Warteliste.json"`)
+	dateiKopf(w, "attachment", "Datenauskunft_Warteliste.json")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(raw)
 }

@@ -67,7 +67,9 @@ Schreibweise: **Menü › Reiter** = Fundstelle in der Oberfläche; `datei.go` =
 ## Sicherheit und Datenschutz
 - Automatische Sicherungen (bei Änderung, vor heiklen Schritten, vor dem Jahreswechsel), zweiter Sicherungsordner, verschlüsselte Sicherung (AES-256-GCM), Sicherung ansehen/vergleichen, Wiederherstellungs-Probe (alle 30 Tage automatisch, Cockpit-Erinnerung nach 90 Tagen), Selbsttest nach Updates (`sicherung.go`, `tresor.go`, `wiederherstellung.go`, `selbsttest.go`).
 - Passwort, »Alles nur mit Anmeldung«, Mehrplatz-Sperre ohne Cloud, Abgleich zweier Rechner per USB-Stick, Änderungsprotokoll, Einstellungs-Verlauf (zurücknehmbar) (`sperre.go`, `einstellungsverlauf.go`).
-- Datenschutz: Auskunft nach Art. 15, endgültiges Löschen entfernt Name und ID überall, Bereinigung nach Fristen, Papierkorb 30 Tage (`datenschutz.go`, `papierkorb.go`).
+- Getrennte Fehlversuchs-Sperren für Admin und Kassenprüfer, Passwortprüfung außerhalb der Datensperre (`fehlversuche` in `api.go`); Download-Dateinamen mit Umlauten nach RFC 6266 (`dateiKopf` in `pdfhelfer.go`).
+- Prüfspur der Kasse: Zahlungen (`rechnungen.go`, `zahlungsText`) und Ausgaben samt Belegen und Prüfhaken (`auswertung.go`, `ausgabeKurz`) im Änderungsprotokoll; Prüfhaken fällt bei inhaltlicher Änderung weg; ersetzte Rechnungen nehmen keine Zahlung an.
+- Datenschutz: Auskunft nach Art. 15, endgültiges Löschen entfernt Name und ID überall, Bereinigung nach Fristen, Papierkorb 30 Tage für Mängel, Termine, Beschlüsse, Verträge und Ausgaben (samt Belegen; Dateien werden erst beim endgültigen Entfernen gelöscht) (`datenschutz.go`, `papierkorb.go`).
 - Updates: nur der Update-Check geht ins Internet (`api.go`).
 
 ## Nicht bauen (abgelehnt)

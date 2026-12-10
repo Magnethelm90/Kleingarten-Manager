@@ -564,16 +564,16 @@ func TestPasswortRichtlinieUndSperre(t *testing.T) {
 		t.Errorf("richtiges Passwort während der Sperre: %d", rec.Code)
 	}
 	// die zweite Serie sperrt doppelt so lange
-	app.lmu.Lock()
-	first := time.Until(app.lockUntil)
-	app.lockUntil = time.Now().Add(-time.Second)
-	app.lmu.Unlock()
+	app.adminSperre.mu.Lock()
+	first := time.Until(app.adminSperre.lockUntil)
+	app.adminSperre.lockUntil = time.Now().Add(-time.Second)
+	app.adminSperre.mu.Unlock()
 	for i := 0; i < 5; i++ {
 		do(h, "POST", "/api/admin/login", map[string]string{"password": "falsch"})
 	}
-	app.lmu.Lock()
-	second := time.Until(app.lockUntil)
-	app.lmu.Unlock()
+	app.adminSperre.mu.Lock()
+	second := time.Until(app.adminSperre.lockUntil)
+	app.adminSperre.mu.Unlock()
 	if second < first+20*time.Second {
 		t.Errorf("Sperrzeit steigt nicht: %v -> %v", first, second)
 	}
@@ -1034,12 +1034,35 @@ func TestBelegAnhang(t *testing.T) {
 		t.Fatalf("Beleg nach Löschen sollte fehlen: %d", rec.Code)
 	}
 
-	// Ausgabe löschen: verbleibende Belege werden mit entfernt
+	// Ausgabe löschen: Sie kommt samt Belegen in den Papierkorb und lässt sich zurückholen
 	rec2 := doMultipart(h, "/api/admin/ausgaben/"+a1.ID+"/beleg?year=2025", "quittung2.jpg", jpegKopf("bild"), cookie)
 	updated2 := decode[Ausgabe](t, rec2)
+	beleg := filepath.Join(app.st.dir, updated2.Belege[0])
+	del := decode[map[string]any](t, do(h, "DELETE", "/api/admin/ausgaben/"+a1.ID+"?year=2025", nil, cookie))
+	pk, _ := del["papierkorbId"].(string)
+	if pk == "" {
+		t.Fatalf("Löschen ohne Papierkorb: %v", del)
+	}
+	if _, err := os.Stat(beleg); err != nil {
+		t.Fatal("Beleg-Datei muss im Papierkorb erhalten bleiben")
+	}
+	if rec := do(h, "POST", "/api/admin/papierkorb/"+pk+"/wiederherstellen", nil, cookie); rec.Code != 200 {
+		t.Fatalf("Wiederherstellen: %d %s", rec.Code, rec.Body.String())
+	}
+	k = decode[kassenbericht](t, do(h, "GET", "/api/admin/kassenbericht?year=2025", nil, cookie))
+	if len(k.Ausgaben) != 1 || k.Ausgaben[0].ID != a1.ID || len(k.Ausgaben[0].Belege) != 1 {
+		t.Fatalf("Ausgabe nicht vollständig zurück: %+v", k.Ausgaben)
+	}
+	if rec := do(h, "GET", "/api/admin/beleg/"+a1.ID+"?year=2025&idx=0", nil, cookie); rec.Code != 200 {
+		t.Fatalf("Beleg nach Wiederherstellen: %d", rec.Code)
+	}
+	// erneut löschen und den Papierkorb leeren: erst jetzt verschwindet die Datei
 	do(h, "DELETE", "/api/admin/ausgaben/"+a1.ID+"?year=2025", nil, cookie)
-	if _, err := os.Stat(filepath.Join(app.st.dir, updated2.Belege[0])); err == nil {
-		t.Fatal("Beleg-Datei sollte nach dem Löschen der Ausgabe weg sein")
+	if rec := do(h, "DELETE", "/api/admin/papierkorb", nil, cookie); rec.Code != 200 {
+		t.Fatalf("Papierkorb leeren: %d", rec.Code)
+	}
+	if _, err := os.Stat(beleg); err == nil {
+		t.Fatal("Beleg-Datei sollte nach dem Leeren des Papierkorbs weg sein")
 	}
 }
 
@@ -1106,7 +1129,7 @@ func TestZaehlerwechselAPI(t *testing.T) {
 }
 
 func TestKassenpruefer(t *testing.T) {
-	_, h := newTestApp(t)
+	app, h := newTestApp(t)
 	do(h, "POST", "/api/admin/password", map[string]any{"new": "geheim123"})
 	cookie := do(h, "POST", "/api/admin/login", map[string]any{"password": "geheim123"}).Result().Cookies()[0]
 	a1 := decode[Ausgabe](t, do(h, "POST", "/api/admin/ausgaben?year=2025", Ausgabe{Datum: "2025-03-01", Beschreibung: "Rasenmäher", Betrag: 50}, cookie))
@@ -1122,12 +1145,22 @@ func TestKassenpruefer(t *testing.T) {
 		t.Fatalf("geprüft nicht gesetzt: %+v", updated)
 	}
 
-	// Bearbeiten der Ausgabe darf den Haken nicht zurücksetzen
-	do(h, "PUT", "/api/admin/ausgaben/"+a1.ID+"?year=2025", Ausgabe{Datum: "2025-03-02", Beschreibung: "Rasenmäher (neu)", Betrag: 55}, cookie)
+	// Speichern ohne inhaltliche Änderung darf den Haken nicht zurücksetzen (er kommt nie aus der Eingabe)
+	do(h, "PUT", "/api/admin/ausgaben/"+a1.ID+"?year=2025", Ausgabe{Datum: "2025-03-01", Beschreibung: "Rasenmäher", Betrag: 50, Wiederkehrend: true}, cookie)
 	k := decode[kassenbericht](t, do(h, "GET", "/api/admin/kassenbericht?year=2025", nil, cookie))
 	if !k.Ausgaben[0].Geprueft {
 		t.Fatalf("Haken nach Bearbeiten verloren: %+v", k.Ausgaben[0])
 	}
+	// Ändert sich der Betrag, gilt der Haken nicht mehr: Geprüft wurde der alte Betrag
+	do(h, "PUT", "/api/admin/ausgaben/"+a1.ID+"?year=2025", Ausgabe{Datum: "2025-03-02", Beschreibung: "Rasenmäher (neu)", Betrag: 55}, cookie)
+	k = decode[kassenbericht](t, do(h, "GET", "/api/admin/kassenbericht?year=2025", nil, cookie))
+	if k.Ausgaben[0].Geprueft || k.Ausgaben[0].GeprueftAm != "" {
+		t.Fatalf("Haken trotz geänderten Betrags: %+v", k.Ausgaben[0])
+	}
+	if !auditEnthaelt(app, "Ausgabe 2025 geändert: Rasenmäher (neu), 55,00 € am 02.03.2025 (vorher Rasenmäher, 50,00 € am 01.03.2025), Prüfhaken entfernt") {
+		t.Errorf("Änderung fehlt im Protokoll: %+v", app.st.d.AuditLog)
+	}
+	do(h, "PUT", "/api/admin/ausgaben/"+a1.ID+"/geprueft?year=2025", map[string]any{"geprueft": true}, cookie)
 
 	// Zurücknehmen
 	back := decode[Ausgabe](t, do(h, "PUT", "/api/admin/ausgaben/"+a1.ID+"/geprueft?year=2025", map[string]any{"geprueft": false}, cookie))

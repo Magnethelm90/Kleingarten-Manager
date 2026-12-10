@@ -303,7 +303,7 @@ func (a *App) handleTermineICS(w http.ResponseWriter, r *http.Request) {
 	}
 	b.WriteString("END:VCALENDAR\r\n")
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="Vereinstermine.ics"`)
+	dateiKopf(w, "attachment", "Vereinstermine.ics")
 	_, _ = w.Write([]byte(b.String()))
 }
 
@@ -426,7 +426,7 @@ func (a *App) handleJahresplan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", `inline; filename="`+name+`"`)
+	dateiKopf(w, "inline", name)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pdf)
 }

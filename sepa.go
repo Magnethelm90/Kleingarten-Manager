@@ -732,7 +732,7 @@ func (a *App) handleLaufXML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	dateiKopf(w, "attachment", name)
 	_, _ = w.Write(raw)
 }
 

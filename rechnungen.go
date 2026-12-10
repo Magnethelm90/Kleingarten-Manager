@@ -413,7 +413,7 @@ func (a *App) handleArchivePDF(w http.ResponseWriter, r *http.Request) {
 		name = strings.TrimSuffix(name, ".pdf") + "_v" + strconv.Itoa(rec.Version) + ".pdf"
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", `inline; filename="`+name+`"`)
+	dateiKopf(w, "inline", name)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pdf)
 }
@@ -451,6 +451,18 @@ type paymentReq struct {
 }
 
 // handlePayment vermerkt Zahlungseingang (oder nimmt ihn zurück).
+// zahlungsText beschreibt den Zahlungsvermerk einer Rechnung fürs Änderungsprotokoll, leer = nicht bezahlt.
+func zahlungsText(x *Rechnung) string {
+	if x.BezahltAm == "" {
+		return ""
+	}
+	betrag := zuZahlen(x)
+	if x.BezahltBetrag != nil {
+		betrag = *x.BezahltBetrag
+	}
+	return fmtEUR(betrag) + " am " + germanDate(x.BezahltAm)
+}
+
 func (a *App) handlePayment(w http.ResponseWriter, r *http.Request) {
 	var req paymentReq
 	if err := readJSON(w, r, &req); err != nil {
@@ -475,6 +487,11 @@ func (a *App) handlePayment(w http.ResponseWriter, r *http.Request) {
 		if x.ID != id {
 			continue
 		}
+		if x.Status != statusGueltig && req.BezahltAm != "" {
+			writeErr(w, bad("Diese Rechnung wurde neu ausgestellt. Bitte die Zahlung bei der aktuellen Rechnung eintragen"))
+			return
+		}
+		vorher := zahlungsText(x)
 		if req.BezahltAm == "" {
 			x.BezahltAm, x.BezahltBetrag = "", nil
 		} else {
@@ -488,6 +505,17 @@ func (a *App) handlePayment(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		x.Notiz = trim(req.Notiz, 200)
+		// Zahlungen bestimmen den Kassenstand: jede Änderung gehört ins Änderungsprotokoll (ohne Namen, nur Nummer)
+		if nachher := zahlungsText(x); nachher != vorher {
+			switch {
+			case x.BezahltAm == "":
+				a.st.audit("Zahlung entfernt: Rechnung %s (vorher %s)", x.Nummer, vorher)
+			case vorher == "":
+				a.st.audit("Zahlung eingetragen: Rechnung %s, %s", x.Nummer, nachher)
+			default:
+				a.st.audit("Zahlung geändert: Rechnung %s, %s (vorher %s)", x.Nummer, nachher, vorher)
+			}
+		}
 		if err := a.st.saveLocked(); err != nil {
 			writeErr(w, err)
 			return
@@ -582,7 +610,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(out) == 1 {
 		w.Header().Set("Content-Type", "application/pdf")
-		w.Header().Set("Content-Disposition", `inline; filename="`+out[0].name+`"`)
+		dateiKopf(w, "inline", out[0].name)
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(out[0].pdf)
 		return
@@ -605,7 +633,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="Mahnungen.zip"`)
+	dateiKopf(w, "attachment", "Mahnungen.zip")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes())
 }
@@ -670,7 +698,7 @@ func (a *App) handleICSExport(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("END:VCALENDAR\r\n")
 
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="Faelligkeiten_%d.ics"`, year))
+	dateiKopf(w, "attachment", fmt.Sprintf("Faelligkeiten_%d.ics", year))
 	_, _ = w.Write([]byte(b.String()))
 }
 
@@ -722,6 +750,6 @@ func (a *App) handlePaymentsExport(w http.ResponseWriter, r *http.Request) {
 		name = "Offene_Posten"
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`_`+strconv.Itoa(year)+`.xlsx"`)
+	dateiKopf(w, "attachment", name+"_"+strconv.Itoa(year)+".xlsx")
 	_, _ = w.Write(data)
 }

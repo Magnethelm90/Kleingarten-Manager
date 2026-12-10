@@ -205,6 +205,18 @@ func cleanAusgabe(in Ausgabe) (Ausgabe, error) {
 	return in, nil
 }
 
+// ausgabeKurz beschreibt eine Ausgabe fürs Änderungsprotokoll und den Papierkorb.
+func ausgabeKurz(x Ausgabe) string {
+	return fmt.Sprintf("%s, %s am %s", x.Beschreibung, fmtEUR(x.Betrag), germanDate(x.Datum))
+}
+
+// ausgabeImPapierkorb ist das Abbild einer gelöschten Ausgabe samt Abrechnungsjahr. Die Felder der Ausgabe (auch
+// die ID) stehen oben, damit der Abgleich mit einem anderen Rechner sie als gelöscht erkennt.
+type ausgabeImPapierkorb struct {
+	Ausgabe
+	Jahr int `json:"abrechnungsjahr"`
+}
+
 func (a *App) handleAusgabeCreate(w http.ResponseWriter, r *http.Request) {
 	var in Ausgabe
 	if err := readJSON(w, r, &in); err != nil {
@@ -228,6 +240,7 @@ func (a *App) handleAusgabeCreate(w http.ResponseWriter, r *http.Request) {
 	in.Belege, in.Beleg, in.Geprueft, in.GeprueftAm = nil, "", false, ""
 	j := a.st.ensureYear(year)
 	j.Ausgaben = append(j.Ausgaben, in)
+	a.st.audit("Ausgabe %d erfasst: %s", year, ausgabeKurz(in))
 	if err := a.st.saveLocked(); err != nil {
 		writeErr(w, err)
 		return
@@ -260,6 +273,16 @@ func (a *App) handleAusgabeUpdate(w http.ResponseWriter, r *http.Request) {
 			in.ID = id
 			in.Belege, in.Beleg = j.Ausgaben[i].Belege, j.Ausgaben[i].Beleg               // wird nur über die eigenen Beleg-Endpunkte geändert
 			in.Geprueft, in.GeprueftAm = j.Ausgaben[i].Geprueft, j.Ausgaben[i].GeprueftAm // nur über den eigenen Endpunkt
+			alt := j.Ausgaben[i]
+			if ausgabeKurz(alt) != ausgabeKurz(in) || alt.Kategorie != in.Kategorie {
+				text := fmt.Sprintf("Ausgabe %d geändert: %s (vorher %s)", year, ausgabeKurz(in), ausgabeKurz(alt))
+				if in.Geprueft {
+					// Der Haken des Kassenprüfers galt für die alten Angaben, nicht für die neuen.
+					in.Geprueft, in.GeprueftAm = false, ""
+					text += ", Prüfhaken entfernt"
+				}
+				a.st.audit("%s", text)
+			}
 			j.Ausgaben[i] = in
 			if err := a.st.saveLocked(); err != nil {
 				writeErr(w, err)
@@ -284,15 +307,12 @@ func (a *App) handleAusgabeDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range j.Ausgaben {
 		if j.Ausgaben[i].ID == id {
-			for _, p := range j.Ausgaben[i].Belege {
-				a.st.entferneBeleg(p)
-			}
+			// in den Papierkorb; die Belegdateien bleiben liegen, bis der Eintrag endgültig entfernt wird
+			x := j.Ausgaben[i]
+			pk := a.st.papierkorbLegeLocked("ausgabe", ausgabeKurz(x), "", ausgabeImPapierkorb{Ausgabe: x, Jahr: year})
 			j.Ausgaben = append(j.Ausgaben[:i], j.Ausgaben[i+1:]...)
-			if err := a.st.saveLocked(); err != nil {
-				writeErr(w, err)
-				return
-			}
-			writeJSON(w, 200, map[string]bool{"ok": true})
+			a.st.audit("Ausgabe %d gelöscht: %s", year, ausgabeKurz(x))
+			a.speichernUndAntworten(w, map[string]any{"ok": true, "papierkorbId": pk})
 			return
 		}
 	}
@@ -319,6 +339,13 @@ func (a *App) handleAusgabeGeprueft(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range j.Ausgaben {
 		if j.Ausgaben[i].ID == id {
+			if j.Ausgaben[i].Geprueft != in.Geprueft {
+				if in.Geprueft {
+					a.st.audit("Ausgabe %d geprüft: %s", year, ausgabeKurz(j.Ausgaben[i]))
+				} else {
+					a.st.audit("Ausgabe %d: Prüfhaken entfernt (%s)", year, ausgabeKurz(j.Ausgaben[i]))
+				}
+			}
 			j.Ausgaben[i].Geprueft = in.Geprueft
 			if in.Geprueft {
 				j.Ausgaben[i].GeprueftAm = time.Now().Format("2006-01-02")
@@ -454,6 +481,7 @@ func (a *App) handleBelegUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j.Ausgaben[idx].Belege = append(j.Ausgaben[idx].Belege, filepath.ToSlash(filepath.Join("Belege", yearKey(year), name)))
+	a.st.audit("Ausgabe %d: Beleg hinzugefügt (%s)", year, ausgabeKurz(j.Ausgaben[idx]))
 	if err := a.st.saveLocked(); err != nil {
 		writeErr(w, err)
 		return
@@ -486,6 +514,12 @@ func (a *App) handleBelegDelete(w http.ResponseWriter, r *http.Request) {
 			}
 			a.st.entferneBeleg(j.Ausgaben[i].Belege[idxParam])
 			j.Ausgaben[i].Belege = append(j.Ausgaben[i].Belege[:idxParam], j.Ausgaben[i].Belege[idxParam+1:]...)
+			text := fmt.Sprintf("Ausgabe %d: Beleg entfernt (%s)", year, ausgabeKurz(j.Ausgaben[i]))
+			if j.Ausgaben[i].Geprueft { // geprüft wurde mit diesem Beleg
+				j.Ausgaben[i].Geprueft, j.Ausgaben[i].GeprueftAm = false, ""
+				text += ", Prüfhaken entfernt"
+			}
+			a.st.audit("%s", text)
 			if err := a.st.saveLocked(); err != nil {
 				writeErr(w, err)
 				return
@@ -880,7 +914,7 @@ func (a *App) handleKassenberichtExport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="Kassenbericht_%d.xlsx"`, year))
+	dateiKopf(w, "attachment", fmt.Sprintf("Kassenbericht_%d.xlsx", year))
 	_, _ = w.Write(data)
 }
 
