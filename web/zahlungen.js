@@ -64,7 +64,7 @@ function gutschriftListe(e) {
         h('button', { class: 'btn small', onclick: () => pdfDrucken({ url: `/api/admin/rechnungen/${e.id}/gutschrift?nr=${i + 1}`, oeffnenUrl: `/api/admin/rechnungen/${e.id}/gutschrift/oeffnen?nr=${i + 1}`,
           titel: g.nummer, meldung: () => 'Gutschrift im PDF-Programm geöffnet – dort drucken.' }) }, 'PDF'),
         i === l.length - 1 ? h('button', { class: 'btn small', title: 'Jüngste Gutschrift zurücknehmen', onclick: async (ev) => {
-          if (!(await confirmBox(`Gutschrift ${g.nummer} zurücknehmen? Der Rechnungsbetrag steigt wieder um ${eur(g.betrag)}.`, 'Zurücknehmen'))) return;
+          if (!(await confirmBox(`Gutschrift ${g.nummer} zurücknehmen? Der Rechnungsbetrag steigt wieder um ${eur(g.betrag)}.${(e.ratenplan || []).length ? ' Der Ratenplan passt dann nicht mehr und entfällt.' : ''}`, 'Zurücknehmen'))) return;
           const dlg = ev.target.closest('dialog');
           try {
             await api('DELETE', `/api/admin/rechnungen/${e.id}/gutschrift`);
@@ -82,7 +82,7 @@ function gutschriftPanel(e) {
   const datum = h('input', { type: 'date', value: todayIso() });
   const grund = h('input', { type: 'text', maxlength: 300, style: 'width:100%', placeholder: 'z. B. Wasserzähler falsch abgelesen' });
   const body = h('div', { class: 'form' },
-    h('p', { class: 'hint' }, `Rechnung ${e.nummer} (${e.name}), aktueller Betrag ${eur(rest)}. Die Rechnung selbst bleibt unverändert; es entsteht ein eigenes Schreiben mit eigener Nummer. War sie schon bezahlt, ergibt sich ein Betrag zur Erstattung; diesen trägst du nach der Überweisung im Kassenbericht als Ausgabe ein.`),
+    h('p', { class: 'hint' }, `Rechnung ${e.nummer} (${e.name}), aktueller Betrag ${eur(rest)}. Die Rechnung selbst bleibt unverändert; es entsteht ein eigenes Schreiben mit eigener Nummer. War sie schon bezahlt, ergibt sich ein Betrag zur Erstattung; diesen trägst du nach der Überweisung im Kassenbericht als Ausgabe ein.${(e.ratenplan || []).length ? ' Ein Ratenplan entfällt, weil sich der Betrag ändert.' : ''}`),
     h('div', { class: 'field' }, h('label', null, 'Gutschrift über'), h('div', { class: 'inputunit' }, betrag, h('span', null, '€'))),
     h('div', { class: 'field' }, h('label', null, 'Datum'), datum),
     h('div', { class: 'field wide' }, h('label', null, 'Grund (erscheint auf dem Schreiben)'), grund));

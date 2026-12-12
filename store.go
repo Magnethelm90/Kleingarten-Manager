@@ -47,6 +47,11 @@ type Store struct {
 	sperrToken     string
 	sperrPort      int // Port dieses Programms, wird in die Sperre geschrieben
 	sperreVerloren string
+
+	// gespeichert: der zuletzt erfolgreich geschriebene Stand. Scheitert das Speichern (Platte voll, Stick
+	// abgezogen, Sperre verloren), kehrt der Speicher dorthin zurück – sonst zeigte das Programm Änderungen,
+	// die nicht in der Datei stehen und beim nächsten Start fehlen.
+	gespeichert []byte
 }
 
 func newID() string {
@@ -95,6 +100,7 @@ func openStore(dir string) (*Store, error) {
 			return nil, fmt.Errorf("Datendatei %s ist beschädigt (%v). Bitte eine Sicherung aus dem Ordner »Sicherungen« zurückkopieren oder im Programm unter Admin → Import / Export / Sicherung wiederherstellen", s.path, err)
 		}
 		s.d = d
+		s.gespeichert = raw
 		s.ensureYear(d.Settings.Jahr)
 		if s.migriereBelege() {
 			if err := s.saveLocked(); err != nil {
@@ -163,8 +169,18 @@ func (s *Store) ensureYear(y int) *Jahr {
 }
 
 // saveLocked schreibt atomar (erst temporäre Datei, dann umbenennen) und legt
-// höchstens eine Tagessicherung an. Der Aufrufer hält s.mu.
+// höchstens eine Tagessicherung an. Scheitert es, kehrt der Speicher zum zuletzt gespeicherten Stand zurück:
+// Was das Programm zeigt, steht dann auch in der Datei. Der Aufrufer hält s.mu und darf nach einem Fehler
+// keine vorher geholten Zeiger in s.d mehr verwenden.
 func (s *Store) saveLocked() error {
+	if err := s.schreibeLocked(); err != nil {
+		s.zuruecksetzenLocked()
+		return err
+	}
+	return nil
+}
+
+func (s *Store) schreibeLocked() error {
 	if err := s.sperrePruefenLocked(); err != nil {
 		return err
 	}
@@ -175,7 +191,25 @@ func (s *Store) saveLocked() error {
 		return err
 	}
 	s.dailyBackup()
-	return schreibeAtomar(s.path, raw, 0o600)
+	if err := schreibeAtomar(s.path, raw, 0o600); err != nil {
+		return err
+	}
+	s.gespeichert = raw
+	return nil
+}
+
+// zuruecksetzenLocked stellt den zuletzt gespeicherten Stand wieder her (siehe gespeichert). Der Aufrufer hält s.mu.
+func (s *Store) zuruecksetzenLocked() {
+	if s.gespeichert == nil {
+		return
+	}
+	d, err := parseDaten(s.gespeichert)
+	if err != nil {
+		return
+	}
+	s.d = d
+	s.ensureYear(d.Settings.Jahr)
+	s.migriereBelege()
 }
 
 // schreibeAtomar schreibt eine Datei so, dass nach einem Absturz oder Stromausfall entweder der alte

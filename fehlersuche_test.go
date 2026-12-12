@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -138,5 +140,116 @@ func TestTermineMitKaputtenDaten(t *testing.T) {
 	}
 	if d := terminDauer(Termin{Von: "9", Bis: "x"}); d != 0 {
 		t.Errorf("Dauer bei kaputter Uhrzeit: %v", d)
+	}
+}
+
+// Scheitert das Speichern, zeigt das Programm danach wieder den gespeicherten Stand – nicht eine Änderung, die
+// nur im Speicher steht und beim nächsten Start fehlen würde.
+func TestFehlgeschlagenesSpeichernWirdZurueckgenommen(t *testing.T) {
+	app, h := newTestApp(t)
+	p := decode[Paechter](t, do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "1", "name": "Anna", "gartengroesse": 300}))
+	app.st.mu.Lock()
+	app.st.sperrToken, app.st.sperreVerloren = "x", "Die Daten wurden inzwischen auf einem anderen Rechner geöffnet."
+	app.st.mu.Unlock()
+	p.Name = "Berta"
+	if rec := do(h, "PUT", "/api/admin/paechter/"+p.ID, p); rec.Code == 200 {
+		t.Fatalf("Änderung trotz verlorener Sperre gespeichert")
+	}
+	if rec := do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "2", "name": "Carl", "gartengroesse": 200}); rec.Code == 200 {
+		t.Fatalf("Anlegen trotz verlorener Sperre")
+	}
+	st := decode[stateResp](t, do(h, "GET", "/api/state", nil))
+	if len(st.Paechter) != 1 || st.Paechter[0].Name != "Anna" {
+		t.Errorf("nach fehlgeschlagenem Speichern: %+v", st.Paechter)
+	}
+}
+
+// Ein ganzes Vereinsjahr durchspielen und danach jede Leseroute für das alte und das neue Jahr sowie mit leerem
+// Bestand aufrufen: kein Absturz (500), keine leere Antwort, kein NaN/Inf.
+func TestLeseroutenNachJahreswechsel(t *testing.T) {
+	src, err := os.ReadFile("api.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routen := regexp.MustCompile(`HandleFunc\("GET (/api/[^"{}]+)",`).FindAllStringSubmatch(string(src), -1)
+	app, h := newTestApp(t)
+	do(h, "POST", "/api/admin/beispieldaten", map[string]any{})
+	app.st.mu.Lock()
+	alt := app.st.d.Settings.Jahr
+	app.st.mu.Unlock()
+	do(h, "POST", fmt.Sprintf("/api/invoices/issue?year=%d", alt), issueReq{})
+	st := decode[stateResp](t, do(h, "GET", fmt.Sprintf("/api/state?year=%d", alt), nil))
+	for i, e := range st.Archive {
+		switch i % 3 {
+		case 0:
+			do(h, "PUT", "/api/payment/"+e.ID, paymentReq{BezahltAm: fmt.Sprintf("%d-02-01", alt+1)})
+		case 1:
+			do(h, "POST", "/api/admin/rechnungen/"+e.ID+"/gutschrift", map[string]any{"betrag": 1, "grund": "Test"})
+		}
+	}
+	if rec := do(h, "POST", "/api/admin/jahreswechsel", nil); rec.Code != 200 {
+		t.Fatalf("Jahreswechsel: %d %s", rec.Code, rec.Body)
+	}
+	pruefe := func(stand string, jahre ...int) {
+		for _, y := range jahre {
+			for _, m := range routen {
+				pfad := m[1]
+				if strings.Contains(pfad, "check-update") {
+					continue
+				}
+				rec := do(h, "GET", fmt.Sprintf("%s?year=%d&jahr=%d", pfad, y, y), nil)
+				body := rec.Body.String()
+				switch {
+				case rec.Code >= 500:
+					t.Errorf("%s, Jahr %d: GET %s -> %d %s", stand, y, pfad, rec.Code, body)
+				case rec.Code == 200 && len(body) == 0:
+					t.Errorf("%s, Jahr %d: GET %s -> leere Antwort", stand, y, pfad)
+				case strings.Contains(body, "NaN") || strings.Contains(body, "+Inf"):
+					t.Errorf("%s, Jahr %d: GET %s enthält NaN/Inf", stand, y, pfad)
+				}
+			}
+		}
+	}
+	pruefe("nach Jahreswechsel", alt, alt+1)
+	do(h, "DELETE", "/api/admin/beispieldaten", nil)
+	app.st.mu.Lock()
+	leer := app.st.d.Settings.Jahr
+	app.st.mu.Unlock()
+	pruefe("leerer Bestand", leer)
+}
+
+// Ändert sich der Rechnungsbetrag durch eine Gutschrift (oder ihre Rücknahme), passt der alte Ratenplan nicht mehr.
+func TestGutschriftRuecknahmeLoeschtRatenplan(t *testing.T) {
+	app, h := newTestApp(t)
+	_, x := rechnungMitZahlung(t, app, h)
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{})
+	do(h, "POST", "/api/admin/rechnungen/"+x.ID+"/gutschrift", map[string]any{"betrag": 20, "grund": "Rohrbruch"})
+	soll := zuZahlen(x)
+	halb := round2(soll / 2)
+	if rec := do(h, "PUT", "/api/admin/rechnungen/"+x.ID+"/ratenplan", map[string]any{"raten": []map[string]any{
+		{"faellig": "2026-03-01", "betrag": halb}, {"faellig": "2026-04-01", "betrag": round2(soll - halb)}}}); rec.Code != 200 {
+		t.Fatalf("Ratenplan: %d %s", rec.Code, rec.Body)
+	}
+	do(h, "DELETE", "/api/admin/rechnungen/"+x.ID+"/gutschrift", nil)
+	if len(x.Ratenplan) != 0 {
+		summe := 0.0
+		for _, r := range x.Ratenplan {
+			summe += r.Betrag
+		}
+		t.Errorf("Ratenplan über %.2f bleibt, obwohl die Rechnung jetzt %.2f beträgt", summe, zuZahlen(x))
+	}
+}
+
+// Mit Ratenplan ist die nächste offene Rate fällig, nicht das allgemeine Zahlungsziel – auch im Kalender.
+func TestFaelligkeitMitRatenplanImKalender(t *testing.T) {
+	app, h := newTestApp(t)
+	_, x := rechnungMitZahlung(t, app, h)
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{})
+	soll := zuZahlen(x)
+	do(h, "PUT", "/api/admin/rechnungen/"+x.ID+"/ratenplan", map[string]any{"raten": []map[string]any{
+		{"faellig": "2026-05-04", "betrag": 10}, {"faellig": "2026-06-01", "betrag": round2(soll - 10)}}})
+	body := do(h, "GET", "/api/export-ics?year=2025", nil).Body.String()
+	if !strings.Contains(body, "20260504") {
+		t.Errorf("Kalender ohne Ratentermin:\n%s", body)
 	}
 }

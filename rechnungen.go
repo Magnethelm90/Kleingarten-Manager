@@ -696,7 +696,7 @@ func (a *App) handleICSExport(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(&b, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//%s//DE\r\nCALSCALE:GREGORIAN\r\n", appName)
 	now := time.Now().UTC().Format("20060102T150405Z")
 	for _, x := range list {
-		due := strings.ReplaceAll(x.Settings.Zahlungsziel, "-", "")
+		due := strings.ReplaceAll(faelligAm(x), "-", "") // mit Ratenplan: die nächste offene Rate
 		if due == "" {
 			continue
 		}
@@ -746,7 +746,7 @@ func (a *App) handlePaymentsExport(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, []xCell{
 			{x.Paechter.Mitgliedsnr, stNormal}, {x.Paechter.Name, stNormal}, {x.Nummer, stNormal}, {x.Result.Gesamt, stNum},
-			{germanDate(x.Settings.Zahlungsziel), stNormal}, {paidDate, stNormal}, {paid, stNum}, {open, stNum}, {x.Notiz, stNormal},
+			{germanDate(faelligAm(x)), stNormal}, {paidDate, stNormal}, {paid, stNum}, {open, stNum}, {x.Notiz, stNormal},
 		})
 	}
 	a.st.mu.Unlock()

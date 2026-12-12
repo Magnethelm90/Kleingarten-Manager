@@ -210,6 +210,9 @@ const NEUERUNGEN = [
     'Der Abgleich zwischen zwei Rechnern prüft Termine, Beschlüsse, Mängel und Spenden wie bei der Eingabe von Hand und übernimmt keine Mängel gelöschter Personen.',
     'Korrigiert: Wiederherstellen eines Beschlusses ohne Datum, Kalenderexport mit unlesbaren Terminen und eine sehr kleine ortsübliche Pacht führen nicht mehr zu Fehlern.',
     'Zahlen in den Berichts-PDFs mit Tausenderpunkt und nie als »-0«.',
+    'Lässt sich eine Änderung nicht speichern (z. B. USB-Stick abgezogen oder die Daten wurden auf einem anderen Rechner geöffnet), zeigt das Programm wieder den gespeicherten Stand statt einer Änderung, die beim nächsten Start fehlen würde.',
+    'Korrigiert: Wird eine Gutschrift zurückgenommen, entfällt ein Ratenplan, der nicht mehr zum Betrag passt.',
+    'Mit Ratenplan zeigen Kalenderdatei, Excel-Liste »Zahlungen« und Beitragsübersicht die nächste fällige Rate.',
   ] },
   { version: '1.6.1', punkte: [
     'Zahlungen und Ausgaben stehen jetzt im Änderungsprotokoll: wer wann welchen Betrag eingetragen, geändert oder entfernt hat.',

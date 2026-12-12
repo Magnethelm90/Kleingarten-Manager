@@ -14,8 +14,13 @@ Stand: 12.12.2026 · Version 1.6.1 (Release `v1.6.1` veröffentlicht, PR #16 gem
   - Pachtobergrenze: Division durch 0 bei winziger ortsüblicher Pacht, die Seite blieb leer (`pachtgrenze.go`). `writeJSON` meldet nicht darstellbare Antworten jetzt als Fehler (`api.go`).
   - Kündigungsregel nahm den 29.02. als jährlichen Stichtag an (`kuendigung.go`).
   - Zahlen in Berichts-PDFs zeigten »-0« und keinen Tausenderpunkt (`berichte_pdf.go`, `ehrenamt.go`).
+- Zweite Runde (12.12.2026):
+  - Scheitert das Speichern, blieb die Änderung im Speicher sichtbar (z. B. Pächter umbenannt, obwohl nichts in der Datei stand). Jetzt kehrt `saveLocked` zum zuletzt gespeicherten Stand zurück (`store.go`).
+  - Rücknahme einer Gutschrift ließ einen nicht mehr passenden Ratenplan stehen (`gutschrift.go`); Hinweis in der Oberfläche (`web/zahlungen.js`).
+  - Kalenderdatei, Excel »Zahlungen« und Beitragsübersicht zeigten trotz Ratenplan das allgemeine Zahlungsziel (`rechnungen.go`, `beitragskonto.go`).
+  - Ablauftest über einen Jahreswechsel: alle Leserouten für altes und neues Jahr und leeren Bestand; Browser: 100 Seitenaufrufe (beide Jahre, beide Breiten) ohne Befund.
 - Ohne Befund: nilness, errcheck, gosec (nur gewollte Cookie- und Pfad-Hinweise), alle Divisionen, Sperren beim Datenzugriff, Server-Felder bei Änderungen, Pächter-Import, SEPA-Datei, Datenschutz-Löschung, Zahlenfelder im Frontend.
-- Go-Dateien: neu `fehlersuche_test.go`; geändert `abgleich.go`, `api.go`, `barkasse.go`, `berichte_pdf.go`, `ehrenamt.go`, `einsatz.go`, `kuendigung.go`, `pachtgrenze.go`, `termine.go`, `verwaltung.go`.
+- Go-Dateien: neu `fehlersuche_test.go`; geändert `abgleich.go`, `api.go`, `barkasse.go`, `beitragskonto.go`, `berichte_pdf.go`, `ehrenamt.go`, `einsatz.go`, `gutschrift.go`, `kuendigung.go`, `pachtgrenze.go`, `rechnungen.go`, `store.go`, `termine.go`, `verwaltung.go`.
 - Geprüft: `go vet`, `staticcheck`, `go test ./...`, `go test -race ./...`, Zufallstest mit 13 Seeds (je 120 Durchläufe), ESLint; Browser: Ausgaben- und Barkassen-Dialog bei 1366 px und 390 px.
 - Davor: v1.6.1 veröffentlicht (PR #16, Squash `b9a9cc1`): Prüfspur der Kasse, Korrekturen bei Gutschriften und Zahlungen, Sicherheitsdurchsicht. Einzelheiten im `git log` und in `FEATURES.md`.
 
@@ -24,7 +29,7 @@ Stand: 12.12.2026 · Version 1.6.1 (Release `v1.6.1` veröffentlicht, PR #16 gem
 - Bewusst belassen: Einige GET-Downloads (Handy-Datei, Versammlungspaket, Spendenpaket, Auskunft) schreiben einen Protokolleintrag. Das ist gewollt: Datenausgaben sollen nachvollziehbar sein.
 - Die Cockpit-Warnung »Wasserschwund« öffnet die eingeklappte Karte `kb-schwund` nicht selbst.
 - Der Lageplan ist am Handy breiter als der Bildschirm (gewollt). Der Klick-Zufallstest öffnet das Handy-Menü nicht.
-- Schlägt `saveLocked` fehl (Platte voll, Mehrplatz-Sperre), bleibt die Änderung im Speicher sichtbar, steht aber nicht in der Datei. Betrifft fast alle Handler; größerer Umbau, bisher nicht angefasst.
+- Scheitert das Speichern nach dem Schreiben einer Datei (Beleg, Foto, Rechnungs-PDF), bleibt die Datei als Waise im Datenordner liegen (harmlos).
 - Tags pushen und Releases bearbeiten ist aus der Sitzung gesperrt (403); Releases und ihren Text legt der Nutzer an.
 
 ## Nächster Schritt

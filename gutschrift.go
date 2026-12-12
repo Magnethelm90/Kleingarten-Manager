@@ -114,6 +114,7 @@ func (a *App) handleGutschriftLoeschen(w http.ResponseWriter, r *http.Request) {
 	}
 	g := x.Gutschriften[len(x.Gutschriften)-1]
 	zahlungFestschreiben(x) // die Zahlung bleibt, was sie war; der Rest ist wieder offen
+	x.Ratenplan = nil       // der Betrag ändert sich, der alte Plan passt nicht mehr (wie beim Anlegen)
 	x.Gutschriften = x.Gutschriften[:len(x.Gutschriften)-1]
 	if len(x.Gutschriften) == 0 {
 		x.Gutschriften = nil
