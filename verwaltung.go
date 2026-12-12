@@ -38,16 +38,11 @@ func (a *App) handleBeschluesse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-func (a *App) handleBeschlussSpeichern(w http.ResponseWriter, r *http.Request) {
-	var in Beschluss
-	if err := readJSON(w, r, &in); err != nil {
-		writeErr(w, err)
-		return
-	}
+// cleanBeschluss prüft einen Beschluss aus der Eingabe oder aus der Abgleich-Datei eines anderen Rechners.
+func cleanBeschluss(in Beschluss) (Beschluss, error) {
 	in.Titel, in.Text, in.Stichworte, in.Nummer = trim(in.Titel, 200), trim(in.Text, 5000), trim(in.Stichworte, 200), trim(in.Nummer, 30)
 	if in.Titel == "" || !gueltigesDatum(in.Datum, false) {
-		writeErr(w, bad("Bitte Datum und Beschluss eintragen"))
-		return
+		return in, bad("Bitte Datum und Beschluss eintragen")
 	}
 	if in.Gremium != "Vorstand" {
 		in.Gremium = "Mitgliederversammlung"
@@ -56,7 +51,20 @@ func (a *App) handleBeschlussSpeichern(w http.ResponseWriter, r *http.Request) {
 		in.Ergebnis = "angenommen"
 	}
 	if in.Ja < 0 || in.Nein < 0 || in.Enthaltung < 0 || in.Ja > 100000 || in.Nein > 100000 || in.Enthaltung > 100000 {
-		writeErr(w, bad("Bitte die Stimmen prüfen"))
+		return in, bad("Bitte die Stimmen prüfen")
+	}
+	return in, nil
+}
+
+func (a *App) handleBeschlussSpeichern(w http.ResponseWriter, r *http.Request) {
+	var in Beschluss
+	if err := readJSON(w, r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	in, err := cleanBeschluss(in)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 	a.st.mu.Lock()
@@ -89,7 +97,11 @@ func (s *Store) beschlussNummerLocked(in Beschluss) string {
 		kurz = "V"
 	}
 	// höchste vergebene Nummer + 1, damit nach dem Löschen eines Beschlusses keine Nummer doppelt vorkommt
-	praefix := fmt.Sprintf("%s %s/", kurz, in.Datum[:4])
+	jahr := strconv.Itoa(time.Now().Year()) // ohne gültiges Datum (z. B. alte Daten): laufendes Jahr statt Absturz
+	if d, err := parseDate(in.Datum); err == nil {
+		jahr = strconv.Itoa(d.Year())
+	}
+	praefix := fmt.Sprintf("%s %s/", kurz, jahr)
 	n := 0
 	for _, b := range s.d.Beschluesse {
 		if b.ID != in.ID && strings.HasPrefix(b.Nummer, praefix) {

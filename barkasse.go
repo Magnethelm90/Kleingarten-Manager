@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -105,6 +107,10 @@ func (a *App) handleBarbuchung(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Betrag = round2(in.Betrag)
+	if !strings.HasPrefix(in.Datum, strconv.Itoa(jahr)+"-") { // das Kassenbuch gilt je Jahr
+		writeErr(w, bad(fmt.Sprintf("Bitte ein Datum im Jahr %d wählen – jedes Jahr hat sein eigenes Kassenbuch", jahr)))
+		return
+	}
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
 	if _, ok := a.st.viewLocked(jahr); !ok {

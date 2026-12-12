@@ -11,7 +11,7 @@ import (
 // was der Vorstand ansieht, auch ausdrucken oder abheften lässt.
 
 func einheitText(wert float64, einheit string) string {
-	zahl := strings.ReplaceAll(strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", wert), "0"), "."), ".", ",")
+	zahl := fmtFlex(wert) // mit Tausenderpunkt und nie »-0«
 	switch einheit {
 	case "€":
 		return fmtEUR(wert)

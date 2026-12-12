@@ -43,7 +43,7 @@ const maxEinsatzStunden = 24
 
 // terminDauer schlägt die Stunden aus Beginn und Ende vor (z. B. 09:00–13:00 → 4), sonst 0.
 func terminDauer(t Termin) float64 {
-	if t.Von == "" || t.Bis == "" {
+	if !uhrzeitGueltig(t.Von) || !uhrzeitGueltig(t.Bis) { // auch bei kaputten Uhrzeiten aus älteren Daten
 		return 0
 	}
 	min := func(s string) int {
@@ -74,7 +74,7 @@ func (s *Store) einsatzJahrLocked(t Termin) (int, bool) {
 			return e.Jahr, true
 		}
 	}
-	y, _ := strconv.Atoi(t.Datum[:4])
+	y := jahrAusZeit(t.Datum) // 0 bei unlesbarem Datum statt Absturz
 	if j := s.d.Jahre[yearKey(y)]; j != nil && !j.Abgeschlossen {
 		return y, false
 	}

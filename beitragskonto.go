@@ -65,7 +65,7 @@ func (s *Store) beitragskontoLocked(id string) (beitragskonto, bool) {
 		if offen < 0 {
 			offen = 0
 		}
-		z := kontoZeile{Jahr: r.Jahr, Nummer: r.Nummer, Datum: r.Ausgestellt, Faellig: r.Settings.Zahlungsziel,
+		z := kontoZeile{Jahr: r.Jahr, Nummer: r.Nummer, Datum: r.Ausgestellt, Faellig: faelligAm(r), // mit Ratenplan die nächste Rate
 			Betrag: runde2(betrag), Bezahlt: runde2(bezahlt), BezahltAm: r.BezahltAm, Mahnstufe: len(r.Mahnungen)}
 		if betrag < 0 {
 			z.Offen = -offen

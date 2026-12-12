@@ -1,0 +1,255 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// Tests zu Fehlern aus der Durchsicht des gesamten Codes (Dezember 2026).
+
+// Jedes Jahr hat sein eigenes Kassenbuch: Eine Buchung mit Datum aus einem anderen Jahr wird abgewiesen.
+func TestBarkasseNurBuchungenDesJahres(t *testing.T) {
+	app, h := newTestApp(t)
+	app.st.mu.Lock()
+	jahr := app.st.d.Settings.Jahr
+	app.st.mu.Unlock()
+	u := fmt.Sprintf("/api/admin/barkasse?year=%d", jahr)
+	if rec := do(h, "POST", u, map[string]any{"datum": fmt.Sprintf("%d-01-05", jahr+1), "text": "Nachtrag", "betrag": 10}); rec.Code != http.StatusBadRequest {
+		t.Errorf("Buchung aus dem Folgejahr angenommen: %d", rec.Code)
+	}
+	if rec := do(h, "POST", u, map[string]any{"datum": fmt.Sprintf("%d-12-31", jahr), "text": "Silvester", "betrag": 10}); rec.Code != 200 {
+		t.Errorf("Buchung im Jahr abgewiesen: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Ein jährlicher Stichtag muss in jedem Jahr existieren: der 29.02. ist als Kündigungsregel ungültig.
+func TestKuendigungsRegelOhneSchalttag(t *testing.T) {
+	if monatTagGueltig("02-29") {
+		t.Error("29.02. als jährlicher Stichtag angenommen")
+	}
+	for _, s := range []string{"11-30", "08-31", "02-28", "12-31"} {
+		if !monatTagGueltig(s) {
+			t.Errorf("%s abgelehnt", s)
+		}
+	}
+	_, h := newTestApp(t)
+	if rec := do(h, "PUT", "/api/admin/kuendigungen/regel", map[string]any{"zum": "02-29", "bis": "08-31"}); rec.Code == 200 {
+		t.Errorf("Regel mit 29.02. gespeichert")
+	}
+}
+
+// Eine sehr kleine ortsübliche Pacht darf die Seite »Pachtobergrenze« nicht unbrauchbar machen (Division durch 0).
+func TestPachtgrenzeWinzigerWert(t *testing.T) {
+	_, h := newTestApp(t)
+	if rec := do(h, "PUT", "/api/admin/pachtgrenze", map[string]any{"erwerbsobstbauJeQm": 0.00001}); rec.Code != 200 {
+		t.Fatalf("Speichern: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "GET", "/api/admin/pachtgrenze", nil); rec.Code != 200 || len(rec.Body.Bytes()) == 0 {
+		t.Errorf("Ansicht: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// Lässt sich eine Antwort nicht als JSON darstellen, gibt es einen Fehler statt einer leeren »200 OK«-Antwort.
+func TestWriteJSONNichtDarstellbar(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeJSON(rec, 200, map[string]float64{"x": math.Inf(1)})
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "error") {
+		t.Errorf("Inf: %d %q", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	writeJSON(rec, 201, map[string]string{"a": "<b>"})
+	if rec.Code != 201 || rec.Body.String() != "{\"a\":\"\\u003cb\\u003e\"}\n" {
+		t.Errorf("normal: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// Zahlen in Berichts-PDFs: nie »-0« und mit Tausenderpunkt, wie überall sonst im Programm.
+func TestZahlenOhneMinusNull(t *testing.T) {
+	for _, c := range []struct {
+		x    float64
+		want string
+	}{{-0.001, "0 m²"}, {12345, "12.345 m²"}, {-1234.5, "-1.234,5 m²"}, {2.5, "2,5 m²"}} {
+		if got := einheitText(c.x, "m²"); got != c.want {
+			t.Errorf("einheitText(%v) = %q, erwartet %q", c.x, got, c.want)
+		}
+	}
+	if got := stundenText(-0.004); got != "0" {
+		t.Errorf("stundenText(-0.004) = %q", got)
+	}
+}
+
+// Ein Beschluss ohne Datum (z. B. aus älteren Daten) darf beim Wiederherstellen aus dem Papierkorb nicht abstürzen.
+// Gefunden vom Zufallstest (KM_FUZZ_SEED=108).
+func TestBeschlussOhneDatumWiederherstellen(t *testing.T) {
+	app, h := newTestApp(t)
+	app.st.mu.Lock()
+	app.st.d.Beschluesse = []Beschluss{{ID: "b1", Titel: "Alt"}, {ID: "b2", Titel: "Auch alt"}}
+	app.st.mu.Unlock()
+	del := decode[map[string]any](t, do(h, "DELETE", "/api/admin/beschluesse/b1", nil))
+	pk, _ := del["papierkorbId"].(string)
+	if pk == "" {
+		t.Fatalf("kein Papierkorb: %v", del)
+	}
+	if rec := do(h, "POST", "/api/admin/papierkorb/"+pk+"/wiederherstellen", nil); rec.Code != 200 {
+		t.Fatalf("Wiederherstellen: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Der Abgleich übernimmt nur, was auch bei der Eingabe von Hand gültig wäre, und keine Mängel gelöschter Personen.
+func TestAbgleichPrueftEintraege(t *testing.T) {
+	app, h := newTestApp(t)
+	d := decode[abgleichDatei](t, do(h, "GET", "/api/admin/abgleich", nil))
+	d.Termine = []Termin{{ID: "t-ok", Datum: "2026-05-01", Titel: "Fest"}, {ID: "t-kaputt", Datum: "irgendwann", Titel: "X"}}
+	d.Beschluesse = []Beschluss{{ID: "b-ok", Datum: "2026-03-01", Titel: "Zaun"}, {ID: "b-ohne", Titel: "ohne Datum"}}
+	d.Maengel = []Mangel{{ID: "m-fremd", Gartennr: "3", PaechterID: "weg", Datum: "2026-04-01", Beschreibung: "Hecke"}}
+	v := decode[abgleichErgebnis](t, do(h, "POST", "/api/admin/abgleich?anwenden=1", d))
+	if v.Neu != 2 {
+		t.Errorf("übernommen: %+v, erwartet 2 (gültiger Termin und Beschluss)", v)
+	}
+	app.st.mu.Lock()
+	defer app.st.mu.Unlock()
+	if len(app.st.d.Termine) != 1 || len(app.st.d.Beschluesse) != 1 || len(app.st.d.Maengel) != 0 {
+		t.Errorf("Termine %d, Beschlüsse %d, Mängel %d", len(app.st.d.Termine), len(app.st.d.Beschluesse), len(app.st.d.Maengel))
+	}
+	if len(app.st.d.Beschluesse) == 1 && app.st.d.Beschluesse[0].Nummer == "" {
+		t.Error("Beschluss ohne Nummer übernommen")
+	}
+}
+
+// Termine mit kaputtem Datum oder kaputter Uhrzeit (z. B. aus einem früheren, ungeprüften Abgleich) dürfen weder
+// den Kalenderexport noch die Einsatzstunden zum Absturz bringen.
+func TestTermineMitKaputtenDaten(t *testing.T) {
+	app, h := newTestApp(t)
+	app.st.mu.Lock()
+	app.st.d.Termine = []Termin{{ID: "k1", Datum: "", Titel: "leer", Von: "9", Bis: "x"}, {ID: "k2", Datum: "2026-05-01", Titel: "Einsatz", Art: "Arbeitseinsatz", Von: "abc"}}
+	app.st.mu.Unlock()
+	rec := do(h, "GET", "/api/termine.ics", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "DTSTART;VALUE=DATE:20260501") || strings.Contains(rec.Body.String(), "leer") {
+		t.Errorf("Kalender: %d\n%s", rec.Code, rec.Body.String())
+	}
+	for _, id := range []string{"k1", "k2"} {
+		if rec := do(h, "GET", "/api/admin/termine/"+id+"/stunden", nil); rec.Code >= 500 {
+			t.Errorf("Einsatzstunden %s: %d", id, rec.Code)
+		}
+	}
+	if d := terminDauer(Termin{Von: "9", Bis: "x"}); d != 0 {
+		t.Errorf("Dauer bei kaputter Uhrzeit: %v", d)
+	}
+}
+
+// Scheitert das Speichern, zeigt das Programm danach wieder den gespeicherten Stand – nicht eine Änderung, die
+// nur im Speicher steht und beim nächsten Start fehlen würde.
+func TestFehlgeschlagenesSpeichernWirdZurueckgenommen(t *testing.T) {
+	app, h := newTestApp(t)
+	p := decode[Paechter](t, do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "1", "name": "Anna", "gartengroesse": 300}))
+	app.st.mu.Lock()
+	app.st.sperrToken, app.st.sperreVerloren = "x", "Die Daten wurden inzwischen auf einem anderen Rechner geöffnet."
+	app.st.mu.Unlock()
+	p.Name = "Berta"
+	if rec := do(h, "PUT", "/api/admin/paechter/"+p.ID, p); rec.Code == 200 {
+		t.Fatalf("Änderung trotz verlorener Sperre gespeichert")
+	}
+	if rec := do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "2", "name": "Carl", "gartengroesse": 200}); rec.Code == 200 {
+		t.Fatalf("Anlegen trotz verlorener Sperre")
+	}
+	st := decode[stateResp](t, do(h, "GET", "/api/state", nil))
+	if len(st.Paechter) != 1 || st.Paechter[0].Name != "Anna" {
+		t.Errorf("nach fehlgeschlagenem Speichern: %+v", st.Paechter)
+	}
+}
+
+// Ein ganzes Vereinsjahr durchspielen und danach jede Leseroute für das alte und das neue Jahr sowie mit leerem
+// Bestand aufrufen: kein Absturz (500), keine leere Antwort, kein NaN/Inf.
+func TestLeseroutenNachJahreswechsel(t *testing.T) {
+	src, err := os.ReadFile("api.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routen := regexp.MustCompile(`HandleFunc\("GET (/api/[^"{}]+)",`).FindAllStringSubmatch(string(src), -1)
+	app, h := newTestApp(t)
+	do(h, "POST", "/api/admin/beispieldaten", map[string]any{})
+	app.st.mu.Lock()
+	alt := app.st.d.Settings.Jahr
+	app.st.mu.Unlock()
+	do(h, "POST", fmt.Sprintf("/api/invoices/issue?year=%d", alt), issueReq{})
+	st := decode[stateResp](t, do(h, "GET", fmt.Sprintf("/api/state?year=%d", alt), nil))
+	for i, e := range st.Archive {
+		switch i % 3 {
+		case 0:
+			do(h, "PUT", "/api/payment/"+e.ID, paymentReq{BezahltAm: fmt.Sprintf("%d-02-01", alt+1)})
+		case 1:
+			do(h, "POST", "/api/admin/rechnungen/"+e.ID+"/gutschrift", map[string]any{"betrag": 1, "grund": "Test"})
+		}
+	}
+	if rec := do(h, "POST", "/api/admin/jahreswechsel", nil); rec.Code != 200 {
+		t.Fatalf("Jahreswechsel: %d %s", rec.Code, rec.Body)
+	}
+	pruefe := func(stand string, jahre ...int) {
+		for _, y := range jahre {
+			for _, m := range routen {
+				pfad := m[1]
+				if strings.Contains(pfad, "check-update") {
+					continue
+				}
+				rec := do(h, "GET", fmt.Sprintf("%s?year=%d&jahr=%d", pfad, y, y), nil)
+				body := rec.Body.String()
+				switch {
+				case rec.Code >= 500:
+					t.Errorf("%s, Jahr %d: GET %s -> %d %s", stand, y, pfad, rec.Code, body)
+				case rec.Code == 200 && len(body) == 0:
+					t.Errorf("%s, Jahr %d: GET %s -> leere Antwort", stand, y, pfad)
+				case strings.Contains(body, "NaN") || strings.Contains(body, "+Inf"):
+					t.Errorf("%s, Jahr %d: GET %s enthält NaN/Inf", stand, y, pfad)
+				}
+			}
+		}
+	}
+	pruefe("nach Jahreswechsel", alt, alt+1)
+	do(h, "DELETE", "/api/admin/beispieldaten", nil)
+	app.st.mu.Lock()
+	leer := app.st.d.Settings.Jahr
+	app.st.mu.Unlock()
+	pruefe("leerer Bestand", leer)
+}
+
+// Ändert sich der Rechnungsbetrag durch eine Gutschrift (oder ihre Rücknahme), passt der alte Ratenplan nicht mehr.
+func TestGutschriftRuecknahmeLoeschtRatenplan(t *testing.T) {
+	app, h := newTestApp(t)
+	_, x := rechnungMitZahlung(t, app, h)
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{})
+	do(h, "POST", "/api/admin/rechnungen/"+x.ID+"/gutschrift", map[string]any{"betrag": 20, "grund": "Rohrbruch"})
+	soll := zuZahlen(x)
+	halb := round2(soll / 2)
+	if rec := do(h, "PUT", "/api/admin/rechnungen/"+x.ID+"/ratenplan", map[string]any{"raten": []map[string]any{
+		{"faellig": "2026-03-01", "betrag": halb}, {"faellig": "2026-04-01", "betrag": round2(soll - halb)}}}); rec.Code != 200 {
+		t.Fatalf("Ratenplan: %d %s", rec.Code, rec.Body)
+	}
+	do(h, "DELETE", "/api/admin/rechnungen/"+x.ID+"/gutschrift", nil)
+	if len(x.Ratenplan) != 0 {
+		summe := 0.0
+		for _, r := range x.Ratenplan {
+			summe += r.Betrag
+		}
+		t.Errorf("Ratenplan über %.2f bleibt, obwohl die Rechnung jetzt %.2f beträgt", summe, zuZahlen(x))
+	}
+}
+
+// Mit Ratenplan ist die nächste offene Rate fällig, nicht das allgemeine Zahlungsziel – auch im Kalender.
+func TestFaelligkeitMitRatenplanImKalender(t *testing.T) {
+	app, h := newTestApp(t)
+	_, x := rechnungMitZahlung(t, app, h)
+	do(h, "PUT", "/api/payment/"+x.ID, paymentReq{})
+	soll := zuZahlen(x)
+	do(h, "PUT", "/api/admin/rechnungen/"+x.ID+"/ratenplan", map[string]any{"raten": []map[string]any{
+		{"faellig": "2026-05-04", "betrag": 10}, {"faellig": "2026-06-01", "betrag": round2(soll - 10)}}})
+	body := do(h, "GET", "/api/export-ics?year=2025", nil).Body.String()
+	if !strings.Contains(body, "20260504") {
+		t.Errorf("Kalender ohne Ratentermin:\n%s", body)
+	}
+}

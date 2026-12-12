@@ -135,6 +135,7 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 	}
 	// Was hier gelöscht wurde (Papierkorb), darf über die Datei des anderen Rechners nicht zurückkommen.
 	geloescht := s.papierkorbOriginalIDsLocked()
+	var err error // Prüfung der übernommenen Einträge wie bei der Eingabe von Hand
 
 	// Ausgaben und Zählerstände je Jahr (nur vorhandene, nicht abgeschlossene Jahre)
 	var nAus, dAus, nAb, dAb int
@@ -202,6 +203,11 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			dT++
 			continue
 		}
+		id := t.ID
+		if t, err = cleanTermin(t); err != nil {
+			continue // wie bei der Eingabe von Hand: ungültige Einträge kommen nicht herein
+		}
+		t.ID = id
 		nT++
 		haveT[t.ID] = true // auch in der Vorschau: Einsatzstunden zu neuen Terminen zählen mit
 		if anwenden {
@@ -221,16 +227,20 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			dB++
 			continue
 		}
+		if b, err = cleanBeschluss(b); err != nil {
+			continue
+		}
 		nB++
 		haveB[b.ID] = true
 		if anwenden {
-			if len(b.Datum) >= 4 {
-				for _, x := range s.d.Beschluesse {
-					if x.Nummer == b.Nummer {
-						b.Nummer = s.beschlussNummerLocked(b)
-						break
-					}
+			for _, x := range s.d.Beschluesse {
+				if b.Nummer == "" || x.Nummer == b.Nummer {
+					b.Nummer = s.beschlussNummerLocked(b)
+					break
 				}
+			}
+			if b.Nummer == "" { // erster Beschluss überhaupt
+				b.Nummer = s.beschlussNummerLocked(b)
 			}
 			s.d.Beschluesse = append(s.d.Beschluesse, b)
 		}
@@ -248,6 +258,15 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			dM++
 			continue
 		}
+		// Mängel einer Person, die es hier nicht (mehr) gibt, z. B. nach Löschung auf Wunsch: nicht übernehmen
+		if m.PaechterID != "" && !aktivePaechterIDs[m.PaechterID] {
+			continue
+		}
+		id, pid, stufen := m.ID, m.PaechterID, m.Stufen
+		if m, err = cleanMangel(m); err != nil {
+			continue
+		}
+		m.ID, m.PaechterID, m.Stufen = id, pid, stufen // Verlauf der Schreiben vom anderen Rechner bleibt
 		nM++
 		haveM[m.ID] = true
 		if anwenden {
@@ -272,6 +291,11 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		if x.PaechterID != "" && !aktivePaechterIDs[x.PaechterID] {
 			continue
 		}
+		id, pid, bestaetigt := x.ID, x.PaechterID, x.BestaetigtAm
+		if x, err = cleanSpende(x); err != nil {
+			continue
+		}
+		x.ID, x.PaechterID, x.BestaetigtAm, x.Bereinigt = id, pid, bestaetigt, false
 		nS++
 		haveS[x.ID] = true
 		if anwenden {

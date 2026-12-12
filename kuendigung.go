@@ -29,8 +29,10 @@ func (r KuendigungsRegel) mitStandard() KuendigungsRegel {
 	return r
 }
 
+// monatTagGueltig: ein Stichtag, den es in jedem Jahr gibt (MM-TT). Geprüft wird gegen ein Nicht-Schaltjahr,
+// damit der 29.02. nicht durchrutscht – sonst entstünde in drei von vier Jahren ein Datum, das es nicht gibt.
 func monatTagGueltig(s string) bool {
-	_, err := time.Parse("2006-01-02", "2000-"+s)
+	_, err := time.Parse("2006-01-02", "2001-"+s)
 	return len(s) == 5 && err == nil
 }
 

@@ -923,7 +923,7 @@ async function ausgabeDialog(a) {
 
 function ausgabeDialogEinmal(a, vorlage) {
   const isNew = !a;
-  const datum = h('input', { type: 'date', value: (a && a.datum) || (vorlage && vorlage.datum) || todayIso() });
+  const datum = h('input', { type: 'date', value: (a && a.datum) || (vorlage && vorlage.datum) || datumImJahr(S.kasseYear) });
   const besch = h('input', { type: 'text', maxlength: 120, value: (a && a.beschreibung) || '', autocomplete: 'off' });
   const kategorie = h('input', { type: 'text', list: 'kategorien-liste', maxlength: 40, value: (a && a.kategorie) || (vorlage && vorlage.kategorie) || '', placeholder: AUSGABEN_KATEGORIEN[AUSGABEN_KATEGORIEN.length - 1], autocomplete: 'off' });
   const katList = h('datalist', { id: 'kategorien-liste' }, AUSGABEN_KATEGORIEN.map((x) => h('option', { value: x })));
@@ -999,6 +999,7 @@ function ausgabeDialogEinmal(a, vorlage) {
       if (!datum.value) return feldFehler(datum, 'Bitte ein Datum angeben.');
       if (!besch.value.trim()) return feldFehler(besch, 'Bitte eine Beschreibung eintragen, z. B. Rasenmäher.');
       if (b === null || Number.isNaN(b) || b <= 0) return feldFehler(betrag, 'Bitte einen Betrag größer 0 eintragen, z. B. 49,90.');
+      if (datum.value.slice(0, 4) !== String(S.kasseYear) && !(await confirmBox(`Das Datum ${deDate(datum.value)} liegt nicht im Jahr ${S.kasseYear}. Die Ausgabe zählt trotzdem zum Kassenbericht ${S.kasseYear}. So speichern?`, 'So speichern'))) return false;
       const data = { datum: datum.value, beschreibung: besch.value.trim(), kategorie: kategorie.value.trim(), betrag: b, wiederkehrend: wiederkehrend.checked };
       try {
         const saved = isNew ? await api('POST', `/api/admin/ausgaben?year=${S.kasseYear}`, data) : await api('PUT', `/api/admin/ausgaben/${a.id}?year=${S.kasseYear}`, data);
@@ -1061,7 +1062,7 @@ function barbuchungDialogEinmal(b, vorlage) {
   const jahr = S.kasseYear;
   const ausgabe = b ? b.betrag < 0 : !(vorlage && vorlage.art === 'ein');
   const f = {
-    datum: h('input', { type: 'date', value: b ? b.datum : (vorlage && vorlage.datum) || todayIso() }),
+    datum: h('input', { type: 'date', value: b ? b.datum : (vorlage && vorlage.datum) || datumImJahr(jahr) }),
     art: h('select', null, h('option', { value: 'aus', selected: ausgabe }, 'Ausgabe'), h('option', { value: 'ein', selected: !ausgabe }, 'Einnahme')),
     betrag: h('input', { type: 'text', inputmode: 'decimal', value: b ? numIn(Math.abs(b.betrag)) : '', style: 'width:8em' }),
     text: h('input', { type: 'text', maxlength: 200, value: b ? b.text : '', placeholder: 'z. B. Sommerfest: Getränkeverkauf' }),
@@ -1072,6 +1073,7 @@ function barbuchungDialogEinmal(b, vorlage) {
     const v = parseNum(f.betrag.value);
     if (v == null || Number.isNaN(v) || v <= 0) return feldFehler(f.betrag, 'Bitte einen Betrag größer 0 eintragen, z. B. 12,50.');
     if (!f.text.value.trim()) return feldFehler(f.text, 'Bitte einen Buchungstext eintragen.');
+    if (f.datum.value.slice(0, 4) !== String(jahr)) return feldFehler(f.datum, `Bitte ein Datum im Jahr ${jahr} wählen – jedes Jahr hat sein eigenes Kassenbuch.`);
     try {
       S.barkasse = await api('POST', `/api/admin/barkasse?year=${jahr}`, { id: b ? b.id : '', datum: f.datum.value, text: f.text.value, kategorie: f.kat.value, betrag: f.art.value === 'aus' ? -v : v });
       barbuchungDialogEinmal.letzt = { datum: f.datum.value, art: f.art.value, kat: f.kat.value };

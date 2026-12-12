@@ -12,7 +12,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Tests: `go vet ./... && go test ./...` (~35 s). Starten: `go run . -data <ordner> -no-browser -port 8080` (Datenordner immer frisch mit `mktemp -d`).
 - Vor größeren Pushes zusätzlich: `staticcheck -checks "all,-ST1005,-ST1000,-ST1003,-ST1021" ./...` (deutsche Fehlertexte sind gewollt), `deadcode .` (`externalURLAllowed` nur unter Build-Tag genutzt), `govulncheck ./...`, `go test -race ./...` (~4 min), ESLint 9 (`@eslint/js` recommended + `globals.browser`) über die zusammengehängten `web/*.js`, Zufallstest `KM_FUZZ=1 KM_FUZZ_N=60 KM_FUZZ_SEED=n go test -run TestApiZufall`.
 - UI mit Playwright (Chromium vorinstalliert): alle Seiten bei 1366 px und 390 px, auch auf »null«/»NaN« im Text prüfen. Nur der Lageplan darf am Handy breiter sein.
-- Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.1**. Neue Version nur auf Wunsch des Nutzers.
+- Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.2**. Neue Version nur auf Wunsch des Nutzers.
 
 ## Code-Regeln
 - Idiomatisches Go (`gofmt`, Fehler mit Kontext). Keine neuen externen Bibliotheken ohne Rücksprache; das Programm lädt nichts von außen (CSP `default-src 'self'; img-src 'self' data:`), nur der Update-Check geht ins Internet.
@@ -53,5 +53,8 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Passwort-Hashing (PBKDF2) und `time.Sleep` nie unter `a.st.mu` (friert das Programm ein); Fehlversuche über `a.adminSperre`/`a.pruefSperre.pruefe()`.
 - Alles, was Kasse oder Zahlungen ändert, gehört ins Änderungsprotokoll (`audit`, ohne Namen); Prüfhaken bei inhaltlicher Änderung zurücksetzen.
 - Download-Köpfe nur über `dateiKopf(w, art, name)`, nie `Content-Disposition` von Hand.
+- Gespeicherte Texte können aus älteren Daten oder einem früheren Abgleich kaputt sein: nie `Datum[:4]` oder `Von[:2]` ohne Prüfung (`jahrAusZeit`, `parseDate`, `uhrzeitGueltig`). Was von außen kommt (Abgleich, Import), läuft durch dieselben `cleanXxx` wie die Eingabe von Hand.
+- Division nur durch einen Teiler > 0 (auch nach dem Runden); NaN/Inf lassen sich nicht als JSON senden.
+- Zufallstest `TestApiZufall` aus dem Projektordner starten (er liest die Routen aus `api.go`).
 - Schreibt ein Test in ein Datenverzeichnis: immer `mktemp -d`, nie alte Ordner im Scratchpad (veraltete Daten, Mehrplatz-Sperre).
 - Nach einem Squash-Merge ist der alte Branch überholt: nicht force-pushen (wird abgelehnt), sondern `origin/<branch>` per Merge einbringen.

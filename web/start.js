@@ -203,6 +203,17 @@ function seiteWiederherstellen() {
 
 // »Was hat sich geändert?«: einmal nach einem Update. Die letzte gesehene Version merkt sich der Browser.
 const NEUERUNGEN = [
+  { version: '1.6.2', punkte: [
+    'Sicherheit: gebaut mit Go 1.26.12, das fünf bekannte Lücken beim Datenaustausch und beim Hochladen von Dateien schließt.',
+    'Ausgaben und Barkasse schlagen ein Datum im gewählten Jahr vor; liegt das Datum einer Ausgabe in einem anderen Jahr, fragt das Programm nach.',
+    'Das Kassenbuch der Barkasse nimmt nur Buchungen seines eigenen Jahres an.',
+    'Der Abgleich zwischen zwei Rechnern prüft Termine, Beschlüsse, Mängel und Spenden wie bei der Eingabe von Hand und übernimmt keine Mängel gelöschter Personen.',
+    'Korrigiert: Wiederherstellen eines Beschlusses ohne Datum, Kalenderexport mit unlesbaren Terminen und eine sehr kleine ortsübliche Pacht führen nicht mehr zu Fehlern.',
+    'Zahlen in den Berichts-PDFs mit Tausenderpunkt und nie als »-0«.',
+    'Lässt sich eine Änderung nicht speichern (z. B. USB-Stick abgezogen oder die Daten wurden auf einem anderen Rechner geöffnet), zeigt das Programm wieder den gespeicherten Stand statt einer Änderung, die beim nächsten Start fehlen würde.',
+    'Korrigiert: Wird eine Gutschrift zurückgenommen, entfällt ein Ratenplan, der nicht mehr zum Betrag passt.',
+    'Mit Ratenplan zeigen Kalenderdatei, Excel-Liste »Zahlungen« und Beitragsübersicht die nächste fällige Rate.',
+  ] },
   { version: '1.6.1', punkte: [
     'Zahlungen und Ausgaben stehen jetzt im Änderungsprotokoll: wer wann welchen Betrag eingetragen, geändert oder entfernt hat.',
     'Gelöschte Ausgaben kommen samt Belegen in den Papierkorb und lassen sich 30 Tage lang zurückholen.',
