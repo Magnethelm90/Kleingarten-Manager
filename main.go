@@ -99,7 +99,9 @@ func alreadyRunning(port int) bool {
 	return m["app"] == appID
 }
 
-func main() {
+// desktopMain startet das Programm auf dem Rechner (Fenster oder Browser). Die Online-Demo hat einen eigenen
+// Einstieg (start_wasm.go), daher steht main() in start_desktop.go.
+func desktopMain() {
 	dirFlag := flag.String("data", "", "Ordner für Daten, Sicherungen und Rechnungen (Standard: neben der .exe)")
 	noBrowser := flag.Bool("no-browser", false, "Browser nicht automatisch öffnen")
 	port := flag.Int("port", defaultPort, "Port auf 127.0.0.1")

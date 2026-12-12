@@ -11,7 +11,7 @@
   sonst in Ordnern und Tabellen sucht.
 </p>
 
-<h3 align="center"><a href="https://github.com/Magnethelm90/Kleingarten-Manager/releases/latest">⬇ Zum Download (Windows und macOS)</a></h3>
+<h3 align="center"><a href="https://github.com/Magnethelm90/Kleingarten-Manager/releases/latest">⬇ Zum Download (Windows und macOS)</a> · <a href="https://magnethelm90.github.io/Kleingarten-Manager/demo/">Im Browser ausprobieren</a></h3>
 
 - **Kostenlos**, ohne Anmeldung und ohne Abo
 - **Keine Installation:** eine Datei herunterladen und doppelklicken
@@ -20,7 +20,7 @@
   Haushaltsplan, Pächterwechsel, Kündigungen, Warteliste, Gartenakte, Termine und die Jahresmeldung an den Verband
 - **Sagt selbst, was ansteht:** Fristen, offene Zahlungen, Kündigungstermine, Wasserschwund – die Übersicht meldet sich
 - **Mit Einführung:** beim ersten Start eine kurze Bildergeschichte und ein Rundgang durchs Programm
-- **Erst ausprobieren:** auf Knopfdruck mit einem erfundenen Beispielverein, der sich danach mit einem Klick wieder entfernen lässt
+- **Erst ausprobieren:** [Online-Demo im Browser](https://magnethelm90.github.io/Kleingarten-Manager/demo/) mit einem erfundenen Verein (nichts wird gespeichert), oder im Programm auf Knopfdruck mit Beispieldaten, die sich danach mit einem Klick wieder entfernen lassen
 
 ## So sieht es aus
 

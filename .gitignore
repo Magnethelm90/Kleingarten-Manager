@@ -16,3 +16,6 @@ Sicherungen/
 /gartenabrechnung
 /kleingarten-manager
 /vendor/
+
+# gebaute Projektseite und Online-Demo (scripts/demo-bauen.sh)
+_site/

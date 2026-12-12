@@ -24,6 +24,8 @@ jobs:
       - name: Bekannte Sicherheitslücken prüfen (govulncheck)
         # offizielles Prüfprogramm des Go-Teams; feste Version, damit sich das Werkzeug nicht unbemerkt ändert
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Online-Demo bauen (WebAssembly)
+        run: scripts/demo-bauen.sh _site/demo
 
   build-windows:
     needs: test

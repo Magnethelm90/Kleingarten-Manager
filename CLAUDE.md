@@ -56,5 +56,6 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Gespeicherte Texte können aus älteren Daten oder einem früheren Abgleich kaputt sein: nie `Datum[:4]` oder `Von[:2]` ohne Prüfung (`jahrAusZeit`, `parseDate`, `uhrzeitGueltig`). Was von außen kommt (Abgleich, Import), läuft durch dieselben `cleanXxx` wie die Eingabe von Hand.
 - Division nur durch einen Teiler > 0 (auch nach dem Runden); NaN/Inf lassen sich nicht als JSON senden.
 - Zufallstest `TestApiZufall` aus dem Projektordner starten (er liest die Routen aus `api.go`).
+- Online-Demo (`demo/`, `start_wasm.go`): `main()` steht in `start_desktop.go`; nichts darf das Programm beenden (`programmBeenden`). Neue absolute Adressen in `web/*.js` (außer `/api/`, `/bilder/`) lässt `scripts/demo-bauen.sh` abbrechen – dort ergänzen oder relativ schreiben. Dateizugriffe laufen in der Demo über `demo/demo-fs.js`: nur absolute Pfade unter dem Datenordner.
 - Schreibt ein Test in ein Datenverzeichnis: immer `mktemp -d`, nie alte Ordner im Scratchpad (veraltete Daten, Mehrplatz-Sperre).
 - Nach einem Squash-Merge ist der alte Branch überholt: nicht force-pushen (wird abgelehnt), sondern `origin/<branch>` per Merge einbringen.
