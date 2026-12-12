@@ -119,9 +119,7 @@ func (a *App) ehrenamtPDF(r *http.Request) ([]byte, string, error) {
 	return pdf, safeName(name, 80) + ".pdf", nil
 }
 
-func stundenText(x float64) string {
-	return strings.ReplaceAll(strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", x), "0"), "."), ".", ",")
-}
+func stundenText(x float64) string { return fmtFlex(x) } // mit Tausenderpunkt und nie »-0«
 
 func buildEhrenamt(s Settings, liste []ehrenamtNachweis) ([]byte, error) {
 	pdf := neuesPDF(s, "Bescheinigung ehrenamtliche Tätigkeit", false)

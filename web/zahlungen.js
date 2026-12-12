@@ -17,6 +17,13 @@ function jahreSeit(iso) {
 // isoInTagen: heutiges Datum (Ortszeit) plus n Tage als JJJJ-MM-TT.
 const isoInTagen = (n) => { const d = new Date(); d.setDate(d.getDate() + n); const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const todayIso = () => isoInTagen(0);
+// datumImJahr: Vorschlag für ein Buchungsdatum im gewählten Jahr – heute, sonst der letzte (früheres Jahr)
+// bzw. erste Tag (späteres Jahr) dieses Jahres. So landet ein Nachtrag nicht mit falschem Datum im Kassenbericht.
+const datumImJahr = (jahr) => {
+  const heute = todayIso(), y = Number(heute.slice(0, 4));
+  if (!jahr || y === jahr) return heute;
+  return jahr < y ? `${jahr}-12-31` : `${jahr}-01-01`;
+};
 const payTotal = (e) => Math.round((Math.abs(e.gesamt) - (e.gutschriften || []).reduce((a, g) => a + g.betrag, 0)) * 100) / 100;
 const payPaid = (e) => (e.bezahltAm ? (e.bezahltBetrag != null ? e.bezahltBetrag : payTotal(e)) : 0);
 const payOpen = (e) => Math.round((payTotal(e) - payPaid(e)) * 100) / 100;

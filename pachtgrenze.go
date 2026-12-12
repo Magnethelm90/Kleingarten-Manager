@@ -27,8 +27,9 @@ type pachtgrenzeAnsicht struct {
 func (s *Store) pachtgrenzeLocked() pachtgrenzeAnsicht {
 	g := s.d.Pachtgrenze
 	a := pachtgrenzeAnsicht{Pachtgrenze: g, PachtJeQm: s.d.Settings.PachtJeQm}
-	if g.ErwerbsobstbauJeQm > 0 {
-		h := math.Round(g.ErwerbsobstbauJeQm*4*10000) / 10000
+	// Nach dem Runden auf vier Stellen kann ein winziger Eintrag 0 ergeben – dann gibt es keine Grenze zu zeigen
+	// (sonst Division durch 0 und eine leere Antwort).
+	if h := math.Round(g.ErwerbsobstbauJeQm*4*10000) / 10000; h > 0 {
 		p := math.Round(a.PachtJeQm/h*1000) / 10
 		a.Hoechst, a.Auslastung = &h, &p
 		a.Ueber = a.PachtJeQm > h+0.00005

@@ -53,5 +53,8 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Passwort-Hashing (PBKDF2) und `time.Sleep` nie unter `a.st.mu` (friert das Programm ein); Fehlversuche über `a.adminSperre`/`a.pruefSperre.pruefe()`.
 - Alles, was Kasse oder Zahlungen ändert, gehört ins Änderungsprotokoll (`audit`, ohne Namen); Prüfhaken bei inhaltlicher Änderung zurücksetzen.
 - Download-Köpfe nur über `dateiKopf(w, art, name)`, nie `Content-Disposition` von Hand.
+- Gespeicherte Texte können aus älteren Daten oder einem früheren Abgleich kaputt sein: nie `Datum[:4]` oder `Von[:2]` ohne Prüfung (`jahrAusZeit`, `parseDate`, `uhrzeitGueltig`). Was von außen kommt (Abgleich, Import), läuft durch dieselben `cleanXxx` wie die Eingabe von Hand.
+- Division nur durch einen Teiler > 0 (auch nach dem Runden); NaN/Inf lassen sich nicht als JSON senden.
+- Zufallstest `TestApiZufall` aus dem Projektordner starten (er liest die Routen aus `api.go`).
 - Schreibt ein Test in ein Datenverzeichnis: immer `mktemp -d`, nie alte Ordner im Scratchpad (veraltete Daten, Mehrplatz-Sperre).
 - Nach einem Squash-Merge ist der alte Branch überholt: nicht force-pushen (wird abgelehnt), sondern `origin/<branch>` per Merge einbringen.

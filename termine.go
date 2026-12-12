@@ -266,21 +266,21 @@ func (a *App) handleTermineICS(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(&b, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//%s//DE\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:%s\r\n", appName, icsEscape(s.VereinName))
 	stamp := time.Now().UTC().Format("20060102T150405Z")
 	for _, t := range alle {
-		if t.Datum < ab {
+		d, err := parseDate(t.Datum)
+		if err != nil || t.Datum < ab { // unlesbares Datum (z. B. aus älteren Daten): keine kaputte Kalenderzeile
 			continue
 		}
-		tag := strings.ReplaceAll(t.Datum, "-", "")
+		tag := d.Format("20060102")
 		b.WriteString("BEGIN:VEVENT\r\n")
 		fmt.Fprintf(&b, "UID:termin-%s@%s\r\n", icsUID(t.ID), appID)
 		fmt.Fprintf(&b, "DTSTAMP:%s\r\n", stamp)
-		if t.Von == "" {
-			d, _ := parseDate(t.Datum)
+		if !uhrzeitGueltig(t.Von) {
 			fmt.Fprintf(&b, "DTSTART;VALUE=DATE:%s\r\nDTEND;VALUE=DATE:%s\r\n", tag, d.AddDate(0, 0, 1).Format("20060102"))
 		} else {
 			// »schwebende« Ortszeit ohne Zeitzone: der Termin gilt zur angegebenen Uhrzeit vor Ort
 			fmt.Fprintf(&b, "DTSTART:%sT%s00\r\n", tag, strings.ReplaceAll(t.Von, ":", ""))
 			bis := t.Bis
-			if bis == "" {
+			if !uhrzeitGueltig(bis) {
 				h, _ := strconv.Atoi(t.Von[:2])
 				if h < 22 {
 					bis = fmt.Sprintf("%02d%s", h+2, t.Von[2:])

@@ -140,11 +140,19 @@ func (e apiError) Error() string { return e.Msg }
 func bad(msg string) error      { return apiError{http.StatusBadRequest, msg} }
 func notFound(msg string) error { return apiError{http.StatusNotFound, msg} }
 
+// writeJSON wandelt erst vollständig um und schreibt dann. Lässt sich die Antwort nicht darstellen (z. B. NaN oder
+// Inf aus einer Division durch 0), gibt es eine echte Fehlermeldung statt einer leeren Antwort mit »200 OK«.
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Interner Fehler: Antwort lässt sich nicht darstellen:", err)
+		code = http.StatusInternalServerError
+		raw, _ = json.Marshal(map[string]string{"error": "Interner Fehler. Einzelheiten stehen im Konsolenfenster des Programms."})
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(append(raw, '\n'))
 }
 
 func writeErr(w http.ResponseWriter, err error) {
