@@ -204,6 +204,7 @@ function seiteWiederherstellen() {
 // »Was hat sich geändert?«: einmal nach einem Update. Die letzte gesehene Version merkt sich der Browser.
 const NEUERUNGEN = [
   { version: '1.6.2', punkte: [
+    'Sicherheit: gebaut mit Go 1.26.12, das fünf bekannte Lücken beim Datenaustausch und beim Hochladen von Dateien schließt.',
     'Ausgaben und Barkasse schlagen ein Datum im gewählten Jahr vor; liegt das Datum einer Ausgabe in einem anderen Jahr, fragt das Programm nach.',
     'Das Kassenbuch der Barkasse nimmt nur Buchungen seines eigenen Jahres an.',
     'Der Abgleich zwischen zwei Rechnern prüft Termine, Beschlüsse, Mängel und Spenden wie bei der Eingabe von Hand und übernimmt keine Mängel gelöschter Personen.',
