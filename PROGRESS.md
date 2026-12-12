@@ -1,9 +1,9 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 12.12.2026 · Version 1.6.1 (Release `v1.6.1` veröffentlicht, PR #16 gemergt) · Branch `claude/github-improvements-pi59o5`
+Stand: 12.12.2026 · Version 1.6.2 im Code (PR nach `main` offen; Release `v1.6.2` legt der Nutzer an; `v1.6.1` veröffentlicht) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Fehlersuche im gesamten Code (abgeschlossen); Neuerungen für 1.6.2 vorbereitet, Versionsnummer bleibt 1.6.1.
+- Version 1.6.2 vorbereitet (Fehlersuche im gesamten Code, zwei Runden); Pull Request nach `main` angelegt.
 
 ## Zuletzt erledigt
 - Fehlersuche im gesamten Code (12.12.2026), gefundene und behobene Fehler:
@@ -33,5 +33,5 @@ Stand: 12.12.2026 · Version 1.6.1 (Release `v1.6.1` veröffentlicht, PR #16 gem
 - Tags pushen und Releases bearbeiten ist aus der Sitzung gesperrt (403); Releases und ihren Text legt der Nutzer an.
 
 ## Nächster Schritt
-- Auf Wunsch Version 1.6.2: `appVersion` setzen (der `NEUERUNGEN`-Block ist vorbereitet), PR nach `main`, Release anlegen.
+- PR mergen (Nutzer), dann Release `v1.6.2` auf `main` veröffentlichen; den Release-Text gibt es im Chat zum Einfügen.
 - Optional: Das Cockpit-Ziel »Schwund« soll `kb-schwund` öffnen (`zielOeffnen()`).

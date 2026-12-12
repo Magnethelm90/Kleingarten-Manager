@@ -203,7 +203,6 @@ function seiteWiederherstellen() {
 
 // »Was hat sich geändert?«: einmal nach einem Update. Die letzte gesehene Version merkt sich der Browser.
 const NEUERUNGEN = [
-  // vorbereitet: erscheint erst, wenn die Versionsnummer auf 1.6.2 steht
   { version: '1.6.2', punkte: [
     'Ausgaben und Barkasse schlagen ein Datum im gewählten Jahr vor; liegt das Datum einer Ausgabe in einem anderen Jahr, fragt das Programm nach.',
     'Das Kassenbuch der Barkasse nimmt nur Buchungen seines eigenen Jahres an.',
