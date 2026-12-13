@@ -3,9 +3,10 @@
 Stand: 12.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Online-Demo im Browser (GitHub Pages): fertig auf dem Branch, lokal getestet; Veröffentlichung braucht PR nach `main` und Pages-Quelle »GitHub Actions«.
+- Online-Demo live unter https://magnethelm90.github.io/Kleingarten-Manager/demo/ (PR #18 gemergt, `c6b3913`).
 
 ## Zuletzt erledigt
+- Online-Demo veröffentlicht und live getestet: 50 Seiten ohne Auffälligkeit, PDF, Excel, Zahlung, Neuladen setzt zurück. GitHub Pages liefert `km.wasm` gepackt aus (5,4 MB).
 - Online-Demo: das echte Programm als WebAssembly mit Beispieldaten im Browser (`start_wasm.go`, `start_desktop.go`, `demo/demo-fs.js`, `demo/sw.js`, `demo/demo-start.js`, `scripts/demo-bauen.sh`, `.github/workflows/pages.yml`, CI baut die Demo mit). `main.go`: `main()` → `desktopMain()`; `api.go`: `programmBeenden`. Projektseite und README verlinken die Demo.
   - Getestet unter `/Kleingarten-Manager/demo/` mit Chromium: 50 Seiten bei 1366 px und 390 px ohne Auffälligkeit, Rechnungen ausstellen, PDF-Vorschau über den Service Worker, Excel-Download, Zahlung buchen, Neuladen setzt zurück, »Beenden« ausgeblendet. Firefox und Safari nicht getestet (nur Chromium vorhanden).
 - Release `v1.6.2` veröffentlicht (PR #17, Go 1.26.12 wegen fünf Sicherheitslücken), `.exe` und Mac-Zip angehängt.
@@ -36,5 +37,5 @@ Stand: 12.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht) · Branch 
 - Tags pushen und Releases bearbeiten ist aus der Sitzung gesperrt (403); Releases und ihren Text legt der Nutzer an.
 
 ## Nächster Schritt
-- Nutzer: unter Settings → Pages die Quelle auf »GitHub Actions« stellen; dann PR nach `main` (Demo + Workflow), danach baut `pages.yml` Projektseite und Demo.
+- Beim nächsten Push auf `main` prüfen, dass nur noch der Workflow »Projektseite und Online-Demo« veröffentlicht. Läuft zusätzlich »pages build and deployment«, steht die Pages-Quelle noch auf »Branch«, und die alte Veröffentlichung kann die Demo überschreiben.
 - Optional: Das Cockpit-Ziel »Schwund« soll `kb-schwund` öffnen (`zielOeffnen()`).
