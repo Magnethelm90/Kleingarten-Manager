@@ -385,3 +385,16 @@ func TestAbgleichEinsatzstundenUndPruefung(t *testing.T) {
 		t.Errorf("Ausgabe: %+v", aus)
 	}
 }
+
+// Handy-Ablesung: Gärten ohne Stromanschluss bekommen kein Stromfeld (die Seite erkennt das am Merkmal ohneStrom).
+func TestHandyAblesungOhneStrom(t *testing.T) {
+	_, h := newTestApp(t)
+	do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "1", "name": "Erika", "gartennr": "1", "gartengroesse": 300, "ohneStrom": true})
+	rec := do(h, "GET", "/api/admin/ablesung-handy", nil)
+	if rec.Code != 200 {
+		t.Fatalf("Handy-Datei: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"ohneStrom":true`) || !strings.Contains(rec.Body.String(), "if (!z.ohneStrom)") {
+		t.Error("Merkmal ohneStrom fehlt in der Handy-Datei")
+	}
+}

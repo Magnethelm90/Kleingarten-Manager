@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -337,12 +338,9 @@ func (d *Data) rundschreibenPersonEntfernen(id string) bool {
 	changed := false
 	for i := range d.Rundschreiben {
 		rs := &d.Rundschreiben[i]
-		for j := 0; j < len(rs.Auswahl); j++ {
-			if rs.Auswahl[j] == id {
-				rs.Auswahl = append(rs.Auswahl[:j], rs.Auswahl[j+1:]...)
-				j--
-				changed = true
-			}
+		if slices.Contains(rs.Auswahl, id) { // neue Liste statt Löschen an Ort und Stelle
+			rs.Auswahl = slices.DeleteFunc(slices.Clone(rs.Auswahl), func(x string) bool { return x == id })
+			changed = true
 		}
 	}
 	return changed

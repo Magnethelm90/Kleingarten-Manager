@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/go-pdf/fpdf"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -252,14 +253,16 @@ func (a *App) handleKuendigungSchritt(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, bad("Unbekannter Schritt"))
 		return
 	}
-	if k.Erledigt == nil {
-		k.Erledigt = map[string]string{}
+	erledigt := maps.Clone(k.Erledigt) // neu bauen: Kopien der Kündigung teilen sich sonst die Map
+	if erledigt == nil {
+		erledigt = map[string]string{}
 	}
 	if in.Erledigt {
-		k.Erledigt[in.Schritt] = heute
+		erledigt[in.Schritt] = heute
 	} else {
-		delete(k.Erledigt, in.Schritt)
+		delete(erledigt, in.Schritt)
 	}
+	k.Erledigt = erledigt
 	a.speichernUndAntworten(w, a.st.kuendigungAnsichtLocked(*k))
 }
 
@@ -324,11 +327,13 @@ func (a *App) kuendigungBestaetigungPDF(r *http.Request) ([]byte, string, error)
 	if err != nil {
 		return nil, "", err
 	}
-	if k.Erledigt == nil {
-		k.Erledigt = map[string]string{}
-	}
 	if k.Erledigt["bestaetigung"] == "" {
-		k.Erledigt["bestaetigung"] = heute
+		erledigt := maps.Clone(k.Erledigt)
+		if erledigt == nil {
+			erledigt = map[string]string{}
+		}
+		erledigt["bestaetigung"] = heute
+		k.Erledigt = erledigt
 		_ = a.st.saveLocked()
 	}
 	return out, "Kuendigungsbestaetigung_Garten_" + safeName(k.Gartennr, 20) + ".pdf", nil

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -513,7 +514,8 @@ func (a *App) handleBelegDelete(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			a.st.entferneBeleg(j.Ausgaben[i].Belege[idxParam])
-			j.Ausgaben[i].Belege = append(j.Ausgaben[i].Belege[:idxParam], j.Ausgaben[i].Belege[idxParam+1:]...)
+			// neue Liste statt Löschen an Ort und Stelle (Kopien der Ausgabe, z. B. im Kassenbericht, teilen sie sonst)
+			j.Ausgaben[i].Belege = slices.Delete(slices.Clone(j.Ausgaben[i].Belege), idxParam, idxParam+1)
 			text := fmt.Sprintf("Ausgabe %d: Beleg entfernt (%s)", year, ausgabeKurz(j.Ausgaben[i]))
 			if j.Ausgaben[i].Geprueft { // geprüft wurde mit diesem Beleg
 				j.Ausgaben[i].Geprueft, j.Ausgaben[i].GeprueftAm = false, ""

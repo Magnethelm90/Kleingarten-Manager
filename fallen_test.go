@@ -597,7 +597,7 @@ type aliasAnalyse struct {
 	gibtZurueck map[types.Object]bool // Funktionen, deren Ergebnis auf die Daten zeigen kann
 }
 
-func (a *aliasAnalyse) markiere(body *ast.BlockStmt, bereiche [][2]token.Pos) (map[types.Object]token.Pos, func(ast.Expr) bool) {
+func (a *aliasAnalyse) markiere(body *ast.BlockStmt, bereiche [][2]token.Pos) (map[types.Object]token.Pos, func(ast.Expr) bool, func(ast.Expr) bool) {
 	q := a.q
 	markiert := map[types.Object]token.Pos{}
 	var kette func(e ast.Expr) bool
@@ -721,7 +721,7 @@ func (a *aliasAnalyse) markiere(body *ast.BlockStmt, bereiche [][2]token.Pos) (m
 			return true
 		})
 	}
-	return markiert, zeigt
+	return markiert, zeigt, kette
 }
 
 // einfacherWert: Grundtyp oder kleine Struktur nur aus Grundtypen und Zeigern darauf (z. B. ZaehlerWechsel). Solche
@@ -745,13 +745,9 @@ func einfacherWert(t types.Type) bool {
 	return false
 }
 
-// TestFalleDatenNachSperre: Was unter a.st.mu aus den Daten geholt wird und auf die gemeinsamen Daten zeigt
-// (Zeiger auf eine Rechnung, die Liste der Pächter, die Map der Ablesungen in einer yearView …), darf nach
-// Unlock() nicht mehr gelesen werden – sonst liest der Handler, während ein anderer schreibt. Bei Maps beendet
-// Go das Programm dann sofort (»concurrent map read and map write«). Abhilfe: unter der Sperre fertig
-// rechnen oder eine echte Kopie (slices.Clone, eigene Struktur) mitnehmen.
-func TestFalleDatenNachSperre(t *testing.T) {
-	q := ladeQuelltext(t)
+// neueAliasAnalyse bestimmt vorab, welche Funktionen Referenzen auf die Daten zurückgeben (ganzer Rumpf gilt als
+// gesperrt, Fixpunkt über alle Funktionen).
+func neueAliasAnalyse(q *quelltext) *aliasAnalyse {
 	a := &aliasAnalyse{q: q, gibtZurueck: map[types.Object]bool{}}
 	// 1. Welche Funktionen geben Referenzen auf die Daten zurück? (ganzer Rumpf gilt als gesperrt, Fixpunkt)
 	for geaendert := true; geaendert; {
@@ -762,7 +758,7 @@ func TestFalleDatenNachSperre(t *testing.T) {
 				return
 			}
 			alles := [][2]token.Pos{{fd.Body.Pos(), fd.Body.End()}}
-			_, zeigt := a.markiere(fd.Body, alles)
+			_, zeigt, _ := a.markiere(fd.Body, alles)
 			ast.Inspect(fd.Body, func(n ast.Node) bool {
 				if _, ok := n.(*ast.FuncLit); ok {
 					return false
@@ -776,9 +772,19 @@ func TestFalleDatenNachSperre(t *testing.T) {
 				}
 				return true
 			})
-			// benannte Ergebnisse, die markiert sind
 		})
 	}
+	return a
+}
+
+// TestFalleDatenNachSperre: Was unter a.st.mu aus den Daten geholt wird und auf die gemeinsamen Daten zeigt
+// (Zeiger auf eine Rechnung, die Liste der Pächter, die Map der Ablesungen in einer yearView …), darf nach
+// Unlock() nicht mehr gelesen werden – sonst liest der Handler, während ein anderer schreibt. Bei Maps beendet
+// Go das Programm dann sofort (»concurrent map read and map write«). Abhilfe: unter der Sperre fertig
+// rechnen oder eine echte Kopie (slices.Clone, eigene Struktur) mitnehmen.
+func TestFalleDatenNachSperre(t *testing.T) {
+	q := ladeQuelltext(t)
+	a := neueAliasAnalyse(q)
 	// 2. In jedem Rumpf mit Sperre: markierte Variablen nach Unlock()
 	var funde []string
 	pruefeRumpf := func(name string, body *ast.BlockStmt) {
@@ -786,7 +792,7 @@ func TestFalleDatenNachSperre(t *testing.T) {
 		if len(bereiche) == 0 {
 			return
 		}
-		markiert, _ := a.markiere(body, bereiche)
+		markiert, _, _ := a.markiere(body, bereiche)
 		if len(markiert) == 0 {
 			return
 		}
@@ -904,4 +910,157 @@ func TestFalleProtokollVorSpeichern(t *testing.T) {
 		})
 	})
 	meldeAlle(t, "ProtokollVorSpeichern", funde)
+}
+
+// TestFalleListenInEintraegen: Einträge (Rechnung, Ausgabe, Mangel, Amt …) werden zum Lesen oft flach kopiert –
+// die Kopie teilt sich dann die Listen und Maps darin (Belege, Gutschriften, Stufen, Checkliste) mit dem Original.
+// Solche Listen und Maps dürfen deshalb nie an Ort und Stelle geändert werden (Element überschreiben, Eintrag
+// löschen, kürzen), sondern nur neu gebaut oder hinten ergänzt. Die Behälter Data und Jahr sind ausgenommen: von
+// ihnen kopiert niemand ganze Werte.
+func TestFalleListenInEintraegen(t *testing.T) {
+	q := ladeQuelltext(t)
+	// Eintragstypen: alle benannten Strukturen, die von Data aus über Felder, Listen, Maps und Zeiger erreichbar sind
+	eintrag := map[*types.TypeName]bool{}
+	var besuche func(t types.Type)
+	besuche = func(t types.Type) {
+		switch u := t.(type) {
+		case *types.Named:
+			if eintrag[u.Obj()] {
+				return
+			}
+			if _, ok := u.Underlying().(*types.Struct); ok && u.Obj().Pkg() != nil && u.Obj().Pkg().Name() == "main" {
+				eintrag[u.Obj()] = true
+			}
+			besuche(u.Underlying())
+		case *types.Pointer:
+			besuche(u.Elem())
+		case *types.Slice:
+			besuche(u.Elem())
+		case *types.Map:
+			besuche(u.Elem())
+		case *types.Struct:
+			for i := 0; i < u.NumFields(); i++ {
+				besuche(u.Field(i).Type())
+			}
+		}
+	}
+	for _, f := range q.files {
+		for _, d := range f.Decls {
+			if g, ok := d.(*ast.GenDecl); ok {
+				for _, sp := range g.Specs {
+					if ts, ok := sp.(*ast.TypeSpec); ok && ts.Name.Name == "Data" {
+						besuche(q.info.Defs[ts.Name].Type())
+					}
+				}
+			}
+		}
+	}
+	if len(eintrag) < 20 {
+		t.Fatalf("nur %d Eintragstypen gefunden", len(eintrag))
+	}
+	istEintrag := func(t types.Type) bool {
+		if p, ok := t.(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		n, ok := t.(*types.Named)
+		return ok && eintrag[n.Obj()]
+	}
+	behaelter := func(t types.Type) bool {
+		if p, ok := t.(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		n, ok := t.(*types.Named)
+		return ok && (n.Obj().Name() == "Data" || n.Obj().Name() == "Jahr" || n.Obj().Name() == "Store")
+	}
+	var funde []string
+	pruefe := func(name string, body *ast.BlockStmt) {
+		// eintragsFeld: Ist e ein Listen- oder Map-Feld eines Eintrags aus den Daten?
+		eintragsFeld := func(e ast.Expr) (string, bool) {
+			for {
+				p, ok := e.(*ast.ParenExpr)
+				if !ok {
+					break
+				}
+				e = p.X
+			}
+			sel, ok := e.(*ast.SelectorExpr)
+			if !ok {
+				return "", false
+			}
+			tv, ok := q.info.Types[sel]
+			if !ok {
+				return "", false
+			}
+			switch tv.Type.Underlying().(type) {
+			case *types.Slice, *types.Map:
+			default:
+				return "", false
+			}
+			basis, ok := q.info.Types[sel.X]
+			if !ok || behaelter(basis.Type) || !istEintrag(basis.Type) {
+				return "", false
+			}
+			return types.ExprString(sel), true
+		}
+		melde := func(p token.Pos, was, feld string) {
+			funde = append(funde, fmt.Sprintf("%s (%s): %s %s an Ort und Stelle – neu bauen (slices.Clone/maps.Clone) statt ändern", q.stelle(p), name, was, feld))
+		}
+		ast.Inspect(body, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				return x.Body == body
+			case *ast.AssignStmt:
+				for i, l := range x.Lhs {
+					// X.F[i] = …, X.F[i].G = …, X.F[k] = … (Map)
+					e := l
+					for {
+						switch y := e.(type) {
+						case *ast.SelectorExpr:
+							e = y.X
+							continue
+						case *ast.IndexExpr:
+							if f, ok := eintragsFeld(y.X); ok {
+								melde(x.Pos(), "ändert", f)
+							}
+							e = y.X
+							continue
+						case *ast.ParenExpr:
+							e = y.X
+							continue
+						}
+						break
+					}
+					// X.F = append(X.F[:i], X.F[i+1:]...) oder X.F = X.F[:n]
+					if f, ok := eintragsFeld(l); ok && len(x.Rhs) == len(x.Lhs) {
+						r := x.Rhs[i]
+						if c, ok := r.(*ast.CallExpr); ok {
+							if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "append" && len(c.Args) > 0 {
+								r = c.Args[0]
+							}
+						}
+						if sl, ok := r.(*ast.SliceExpr); ok && types.ExprString(sl.X) == f && sl.High != nil {
+							melde(x.Pos(), "kürzt oder löscht aus", f)
+						}
+					}
+				}
+			case *ast.CallExpr:
+				if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "delete" && len(x.Args) == 2 {
+					if f, ok := eintragsFeld(x.Args[0]); ok {
+						melde(x.Pos(), "löscht aus", f)
+					}
+				}
+			}
+			return true
+		})
+	}
+	q.funktionen(func(fd *ast.FuncDecl) {
+		pruefe(fd.Name.Name, fd.Body)
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if fl, ok := n.(*ast.FuncLit); ok {
+				pruefe(fd.Name.Name+" (Funktionsliteral)", fl.Body)
+			}
+			return true
+		})
+	})
+	meldeAlle(t, "ListenInEintraegen", funde)
 }

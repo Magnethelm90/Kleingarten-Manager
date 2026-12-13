@@ -26,6 +26,7 @@ type handyZeile struct {
 	StromVJ   *float64 `json:"stromVJ"`
 	WasserAkt *float64 `json:"wasserAkt"`
 	StromAkt  *float64 `json:"stromAkt"`
+	OhneStrom bool     `json:"ohneStrom,omitempty"` // kein Stromanschluss: auf dem Handy kein Stromfeld
 }
 
 type handyDatei struct {
@@ -49,7 +50,7 @@ func (s *Store) handyDateiLocked() (handyDatei, bool) {
 		z := handyZeile{ID: p.ID, Garten: p.Gartennr, Name: p.Name, WasserNr: p.WasserzaehlerNr, StromNr: p.StromzaehlerNr,
 			WasserVJ: a.WasserVJ, StromVJ: a.StromVJ, WasserAkt: a.WasserAkt, StromAkt: a.StromAkt}
 		if p.OhneStrom { // ohne Stromanschluss: auf dem Handy kein Stromfeld
-			z.StromNr, z.StromVJ, z.StromAkt = "", nil, nil
+			z.StromNr, z.StromVJ, z.StromAkt, z.OhneStrom = "", nil, nil, true
 		}
 		d.Zeilen = append(d.Zeilen, z)
 	}

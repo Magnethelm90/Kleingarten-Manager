@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -115,7 +116,8 @@ func (a *App) handleGutschriftLoeschen(w http.ResponseWriter, r *http.Request) {
 	g := x.Gutschriften[len(x.Gutschriften)-1]
 	zahlungFestschreiben(x) // die Zahlung bleibt, was sie war; der Rest ist wieder offen
 	x.Ratenplan = nil       // der Betrag ändert sich, der alte Plan passt nicht mehr (wie beim Anlegen)
-	x.Gutschriften = x.Gutschriften[:len(x.Gutschriften)-1]
+	// neue Liste statt kürzen: Kopien der Rechnung behalten so ihre Gutschriften (ein späteres append schriebe sonst hinein)
+	x.Gutschriften = slices.Clone(x.Gutschriften[:len(x.Gutschriften)-1])
 	if len(x.Gutschriften) == 0 {
 		x.Gutschriften = nil
 	}
@@ -265,7 +267,9 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 // gutschriftGruendeLeeren entfernt den Freitext der Gutschriften (kann Namen oder Gesundheitsangaben enthalten); die
 // Beträge bleiben für die Buchführung.
 func (r *Rechnung) gutschriftGruendeLeeren() {
-	for i := range r.Gutschriften {
-		r.Gutschriften[i].Grund = fristAbgelaufenText
+	neu := slices.Clone(r.Gutschriften) // neue Liste statt Ändern an Ort und Stelle
+	for i := range neu {
+		neu[i].Grund = fristAbgelaufenText
 	}
+	r.Gutschriften = neu
 }

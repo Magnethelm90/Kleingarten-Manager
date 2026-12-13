@@ -240,10 +240,12 @@ func (a *App) handleMaengelStufe(w http.ResponseWriter, r *http.Request) {
 	for i := range a.st.d.Maengel {
 		m := &a.st.d.Maengel[i]
 		if m.Gartennr == in.Gartennr && m.ErledigtAm == "" {
-			if m.Stufen == nil {
-				m.Stufen = map[string]string{}
+			stufen := maps.Clone(m.Stufen) // neu bauen: Kopien des Mangels teilen sich sonst die Map
+			if stufen == nil {
+				stufen = map[string]string{}
 			}
-			m.Stufen[in.Stufe], m.Frist = heute, in.Frist
+			stufen[in.Stufe] = heute
+			m.Stufen, m.Frist = stufen, in.Frist
 			n++
 		}
 	}

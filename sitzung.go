@@ -191,9 +191,10 @@ func (a *App) handleSitzungSpeichern(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(alt, b.ID)
 	}
-	for i := range in.Punkte {
-		if in.Punkte[i].Beschluss == nil {
-			in.Punkte[i].BeschlussID = ""
+	punkte := in.Punkte // Eingabe dieser Anfrage, gehört noch niemandem
+	for i := range punkte {
+		if punkte[i].Beschluss == nil {
+			punkte[i].BeschlussID = ""
 		}
 	}
 	for id := range alt { // Abstimmung aus dem Protokoll entfernt: auch aus dem Beschlussbuch

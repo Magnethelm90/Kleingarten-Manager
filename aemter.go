@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"sort"
 	"time"
@@ -182,11 +183,13 @@ func (a *App) handleAmtCheckliste(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, notFound("Amtswechsel nicht gefunden"))
 		return
 	}
+	liste := maps.Clone(a.st.d.Aemter[i].Checkliste) // neu bauen: Kopien des Amts teilen sich sonst die Map
 	if in.Erledigt {
-		a.st.d.Aemter[i].Checkliste[in.Key] = time.Now().Format("2006-01-02")
+		liste[in.Key] = time.Now().Format("2006-01-02")
 	} else {
-		delete(a.st.d.Aemter[i].Checkliste, in.Key)
+		delete(liste, in.Key)
 	}
+	a.st.d.Aemter[i].Checkliste = liste
 	a.speichernUndAntworten(w, a.aemterAntwortLocked())
 }
 

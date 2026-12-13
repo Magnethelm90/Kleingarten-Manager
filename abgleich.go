@@ -277,15 +277,16 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		if m, err = cleanMangel(m); err != nil {
 			continue
 		}
-		m.ID, m.PaechterID, m.Stufen = id, pid, nil // Verlauf der Schreiben vom anderen Rechner bleibt (nur gültige Stufen)
+		var gueltig map[string]string // Verlauf der Schreiben vom anderen Rechner bleibt (nur gültige Stufen)
 		for st, datum := range stufen {
 			if stufeGueltig(st) && gueltigesDatum(datum, false) {
-				if m.Stufen == nil {
-					m.Stufen = map[string]string{}
+				if gueltig == nil {
+					gueltig = map[string]string{}
 				}
-				m.Stufen[st] = datum
+				gueltig[st] = datum
 			}
 		}
+		m.ID, m.PaechterID, m.Stufen = id, pid, gueltig
 		nM++
 		haveM[m.ID] = true
 		if anwenden {

@@ -113,7 +113,7 @@ textarea { width:100%; height:6em; font:12px monospace; }
     if (z.stromNr) nummern.push('Stromzähler ' + z.stromNr);
     k.appendChild(el('div', 'nr', nummern.join(' · ') || 'Keine Zählernummer eingetragen'));
     k.appendChild(feld(z, 'wasser', 'Wasser', z.wasserNr, z.wasserVJ, k));
-    k.appendChild(feld(z, 'strom', 'Strom', z.stromNr, z.stromVJ, k));
+    if (!z.ohneStrom) k.appendChild(feld(z, 'strom', 'Strom', z.stromNr, z.stromVJ, k));
     k.dataset.suche = (z.garten + ' ' + z.name).toLowerCase();
     liste.appendChild(k); karten.push(k);
   });
