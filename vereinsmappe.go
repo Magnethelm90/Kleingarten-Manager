@@ -93,17 +93,16 @@ func mappeTabelle(pdf *fpdf.Fpdf, y float64, zeilen [][2]string) float64 {
 }
 
 func mappeText(pdf *fpdf.Fpdf, y float64, txt string, groesse float64) float64 {
-	pdf.SetFont("lib", "", groesse)
-	pdf.SetXY(leftX, y)
-	pdf.MultiCell(rightX-leftX, groesse*0.5, txt, "", "L", false)
-	return pdf.GetY() + 3
+	_, hoehe := pdf.GetPageSize()
+	return fliesstext(pdf, y, leftX, rightX-leftX, groesse*0.5, "", groesse, txt, hoehe-20, neueSeiteOben(pdf)) + 3
 }
 
 func mappeFuss(pdf *fpdf.Fpdf, s Settings, text string) {
 	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
-	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, text, "", 0, "C", false, 0, "")
+	breite, hoehe := pdf.GetPageSize() // auch im Querformat unten auf der Seite (vorher fest 287 mm: darunter)
+	pdf.SetXY(leftX, hoehe-10)
+	pdf.CellFormat(breite-2*leftX, 4, text, "", 0, "C", false, 0, "")
 	pdf.SetTextColor(0, 0, 0)
 }
 

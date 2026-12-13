@@ -1,0 +1,220 @@
+package main
+
+// Prüfhelfer: Kein PDF darf Text außerhalb der Seite setzen. Der Test füllt die Beispieldaten mit den längsten
+// erlaubten Texten (über die echten Eingabe-Routen, damit dieselben Grenzen gelten), ruft jede PDF-Route mit allen
+// passenden IDs auf und sucht in den unkomprimierten PDFs (siehe pdfPruefer) Textzeilen unterhalb der Seite.
+// Lange Freitexte (Beschluss, Protokoll, Rundschreiben) liefen früher unten über den Rand und fehlten im Ausdruck.
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"reflect"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// langerText liefert n Zeichen Fließtext aus normalen Wörtern (ohne Zeilenumbruch).
+func langerText(n int) string {
+	w := []string{"Der", "Vorstand", "beschließt", "nach", "ausführlicher", "Aussprache", "die", "Instandsetzung", "der",
+		"Wasserleitung", "im", "Hauptweg", "einschließlich", "aller", "Nebenarbeiten,", "Kosten", "laut", "Angebot."}
+	var b strings.Builder
+	for i := 0; b.Len() < n*2; i++ {
+		b.WriteString(w[i%len(w)])
+		b.WriteByte(' ')
+	}
+	return string([]rune(b.String())[:n])
+}
+
+var tdMuster = regexp.MustCompile(`BT (-?[0-9.]+) (-?[0-9.]+) Td`)
+var titelMuster = regexp.MustCompile(`/Title \(([^)]*)\)`)
+
+// textAusserhalb meldet Textzeilen, deren Grundlinie unterhalb der Seite (< 2 mm) oder links außerhalb liegt.
+func textAusserhalb(raw []byte) []string {
+	var out []string
+	for _, m := range tdMuster.FindAllSubmatch(raw, -1) {
+		x, _ := strconv.ParseFloat(string(m[1]), 64)
+		y, _ := strconv.ParseFloat(string(m[2]), 64)
+		if y < 5 || x < 0 {
+			out = append(out, fmt.Sprintf("x=%.0f y=%.0f", x, y))
+		}
+	}
+	return out
+}
+
+func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
+	app, h := newTestApp(t)
+	if rec := do(h, "POST", "/api/admin/beispieldaten", map[string]any{}); rec.Code >= 300 {
+		t.Fatalf("Beispieldaten: %d %s", rec.Code, rec.Body)
+	}
+	var mu sync.Mutex
+	var funde []string
+	aktuell := ""
+	pdfPruefer = func(raw []byte) {
+		if f := textAusserhalb(raw); len(f) > 0 {
+			titel := ""
+			if m := titelMuster.FindSubmatch(raw); m != nil {
+				titel = string(m[1])
+			}
+			mu.Lock()
+			funde = append(funde, fmt.Sprintf("%s (%s): %d Zeilen außerhalb, z. B. %s", aktuell, titel, len(f), f[0]))
+			mu.Unlock()
+		}
+	}
+	defer func() { pdfPruefer = nil }()
+
+	app.st.mu.Lock()
+	jahr := app.st.d.Settings.Jahr
+	var pid, gartennr string
+	for _, p := range app.st.d.Paechter {
+		if !p.Geloescht && p.AusgeschiedenAm == "" && p.Gartennr != "" {
+			pid, gartennr = p.ID, p.Gartennr
+			break
+		}
+	}
+	var versammlung string
+	for _, x := range app.st.d.Termine {
+		if x.Art == "Versammlung" {
+			versammlung = x.ID
+		}
+	}
+	app.st.mu.Unlock()
+	muss := func(methode, pfad string, body any) {
+		t.Helper()
+		if rec := do(h, methode, pfad, body); rec.Code >= 300 {
+			t.Fatalf("%s %s: %d %s", methode, pfad, rec.Code, rec.Body)
+		}
+	}
+	// längste erlaubte Texte über die echten Routen
+	muss("POST", "/api/admin/beschluesse", map[string]any{"datum": fmt.Sprintf("%d-03-01", jahr), "gremium": "Vorstand", "titel": langerText(200), "text": langerText(5000)})
+	muss("POST", "/api/admin/rundschreiben", map[string]any{"betreff": langerText(150), "text": langerText(12000), "an": "alle"})
+	tops := strings.Repeat(langerText(150)+"\n", 20)
+	muss("POST", "/api/admin/termine", map[string]any{"datum": fmt.Sprintf("%d-04-01", jahr), "titel": langerText(100), "art": "Versammlung", "von": "18:00", "ort": langerText(100), "notiz": langerText(300), "tops": tops})
+	if versammlung != "" {
+		var punkte []map[string]any
+		for i := 0; i < 8; i++ {
+			punkte = append(punkte, map[string]any{"titel": langerText(200), "text": langerText(10000), "beschluss": map[string]any{"titel": langerText(200), "ja": 10}})
+		}
+		muss("PUT", "/api/admin/termine/"+versammlung+"/protokoll", map[string]any{"gremium": "Mitgliederversammlung", "ort": langerText(120), "leitung": langerText(100), "protokollfuehrer": langerText(100), "punkte": punkte})
+	}
+	muss("PUT", "/api/admin/vereinsinfo", map[string]any{"ansprechpartner": strings.Repeat(langerText(120)+"\n", 8), "hinweise": strings.Repeat(langerText(200)+"\n", 15)})
+	muss("PUT", fmt.Sprintf("/api/admin/kassenpruefung?year=%d", jahr), map[string]any{"pruefer": langerText(200), "feststellungen": langerText(3000), "ergebnis": "mit"})
+	var pos []map[string]any
+	for i := 0; i < 100; i++ {
+		pos = append(pos, map[string]any{"bezeichnung": langerText(120), "kategorie": "Baulichkeiten", "menge": 1, "einheit": "Stück", "einzelwert": 100})
+	}
+	muss("POST", "/api/admin/wertermittlungen", map[string]any{"gartennr": gartennr, "datum": fmt.Sprintf("%d-05-01", jahr), "anlass": langerText(60), "wertermittler": langerText(100), "bemerkung": langerText(1500), "positionen": pos})
+	for i := 0; i < 25; i++ {
+		muss("POST", "/api/admin/maengel", map[string]any{"gartennr": gartennr, "art": "Sonstiges", "beschreibung": langerText(300), "datum": fmt.Sprintf("%d-06-01", jahr), "frist": fmt.Sprintf("%d-07-01", jahr)})
+	}
+	for _, v := range brieftextVorlagen {
+		muss("PUT", "/api/admin/brieftexte/"+v.Key, map[string]any{"text": langerText(v.grenze())})
+	}
+	var fragen []map[string]any
+	for i := 0; i < maxFragen; i++ {
+		opt := []string{}
+		for k := 0; k < maxOptionen; k++ {
+			opt = append(opt, langerText(80))
+		}
+		fragen = append(fragen, map[string]any{"text": langerText(300), "art": "wahl", "optionen": opt, "anmerkung": langerText(1500)})
+	}
+	muss("POST", "/api/admin/befragungen", map[string]any{"titel": langerText(120), "einleitung": langerText(1500), "fragen": fragen, "rueckgabe": 10})
+	muss("PUT", "/api/admin/vertragsbestimmungen", map[string]any{"text": strings.Repeat(langerText(900)+"\n\n", 20)})
+
+	// IDs aller Einträge sammeln (für {id} in den Routen)
+	app.st.mu.Lock()
+	ids := map[string]bool{}
+	var sammle func(v reflect.Value)
+	sammle = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Pointer, reflect.Interface:
+			if !v.IsNil() {
+				sammle(v.Elem())
+			}
+		case reflect.Struct:
+			for i := 0; i < v.NumField(); i++ {
+				if !v.Type().Field(i).IsExported() {
+					continue
+				}
+				if f := v.Type().Field(i); f.Name == "ID" && f.Type.Kind() == reflect.String && v.Field(i).String() != "" {
+					ids[v.Field(i).String()] = true
+				}
+				sammle(v.Field(i))
+			}
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < v.Len(); i++ {
+				sammle(v.Index(i))
+			}
+		case reflect.Map:
+			for _, k := range v.MapKeys() {
+				sammle(v.MapIndex(k))
+			}
+		}
+	}
+	sammle(reflect.ValueOf(app.st.d))
+	var spenden []string
+	for _, x := range app.st.d.Spenden {
+		if x.BestaetigtAm == "" && x.Strasse != "" {
+			spenden = append(spenden, x.ID)
+			break
+		}
+	}
+	app.st.mu.Unlock()
+	idListe := make([]string, 0, len(ids))
+	for id := range ids {
+		idListe = append(idListe, id)
+	}
+	sort.Strings(idListe)
+
+	src, err := os.ReadFile("api.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`HandleFunc\("GET (/api/[^"]+)"`)
+	q := url.Values{"year": {fmt.Sprint(jahr)}, "jahr": {fmt.Sprint(jahr)}, "paechter": {pid}, "paechterId": {pid}, "gartennr": {gartennr},
+		"ids": {strings.Join(spenden, ",")}, "nr": {gartennr}, "anzahl": {"4"}, "amt": {langerText(60)}, "kandidat": {langerText(100), langerText(100)}}
+	geprueft := 0
+	for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+		pfad := m[1]
+		kandidaten := []string{pfad}
+		if strings.Contains(pfad, "{") {
+			kandidaten = nil
+			for _, id := range idListe {
+				kandidaten = append(kandidaten, regexp.MustCompile(`\{[a-zA-Z]+\}`).ReplaceAllString(pfad, url.PathEscape(id)))
+			}
+		}
+		for _, k := range kandidaten {
+			for _, art := range []string{"", "fragebogen", "erfassung", "auswertung", "fruehjahr", "herbst", "erst", "zweit"} {
+				qq := url.Values{}
+				for a, b := range q {
+					qq[a] = b
+				}
+				if art != "" {
+					qq.Set("art", art)
+					qq.Set("stufe", art)
+				}
+				aktuell = k + "?art=" + art
+				rec := do(h, "GET", k+"?"+qq.Encode(), nil)
+				if rec.Code == http.StatusOK && bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF")) {
+					geprueft++
+				}
+				if art == "" && !strings.Contains(pfad, "befragung") && !strings.Contains(pfad, "saison") && !strings.Contains(pfad, "maengelschreiben") {
+					break
+				}
+			}
+		}
+	}
+	if geprueft < 40 {
+		t.Errorf("nur %d PDFs erzeugt – erreicht der Test die Routen noch?", geprueft)
+	}
+	sort.Strings(funde)
+	for _, f := range funde {
+		t.Error(f)
+	}
+}

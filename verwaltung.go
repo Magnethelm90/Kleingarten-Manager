@@ -72,6 +72,12 @@ func (a *App) handleBeschlussSpeichern(w http.ResponseWriter, r *http.Request) {
 	if in.Nummer == "" {
 		in.Nummer = a.st.beschlussNummerLocked(in)
 	}
+	for _, b := range a.st.d.Beschluesse { // jede Nummer im Beschlussbuch nur einmal
+		if b.ID != in.ID && strings.EqualFold(strings.TrimSpace(b.Nummer), in.Nummer) {
+			writeErr(w, bad("Die Nummer "+in.Nummer+" ist im Beschlussbuch schon vergeben ("+b.Titel+"). Feld leer lassen, dann vergibt das Programm die nächste freie Nummer"))
+			return
+		}
+	}
 	for i := range a.st.d.Beschluesse {
 		if in.ID != "" && a.st.d.Beschluesse[i].ID == in.ID {
 			a.st.d.Beschluesse[i] = in
@@ -162,15 +168,14 @@ func (a *App) beschlussbuchPDF(r *http.Request) ([]byte, string, error) {
 		pdf.SetXY(leftX, y)
 		pdf.CellFormat(rightX-leftX, 5.5, fmt.Sprintf("%s · %s · %s", b.Nummer, germanDate(b.Datum), b.Gremium), "", 0, "L", false, 0, "")
 		y += 5.5
-		pdf.SetFont("lib", "B", 10.5)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, 5.3, b.Titel, "", "L", false)
-		y = pdf.GetY()
+		weiter := func() float64 { // langer Beschluss: auf der nächsten Seite weiter
+			mappeFuss(pdf, s, s.VereinName+" · "+titel)
+			pdf.AddPage()
+			return 20
+		}
+		y = fliesstext(pdf, y, leftX, rightX-leftX, 5.3, "B", 10.5, b.Titel, 275, weiter)
 		if b.Text != "" {
-			pdf.SetFont("lib", "", 9.5)
-			pdf.SetXY(leftX, y)
-			pdf.MultiCell(rightX-leftX, 4.8, b.Text, "", "L", false)
-			y = pdf.GetY()
+			y = fliesstext(pdf, y, leftX, rightX-leftX, 4.8, "", 9.5, b.Text, 275, weiter)
 		}
 		ergebnis := b.Ergebnis
 		if b.Ja+b.Nein+b.Enthaltung > 0 {

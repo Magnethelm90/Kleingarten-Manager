@@ -268,21 +268,16 @@ func (a *App) sitzungPDF(r *http.Request) ([]byte, string, error) {
 			y = 20
 		}
 	}
+	weiter := func() float64 { // Fortsetzungsseite mitten in einem langen Text
+		y = 999
+		seite(0)
+		return y
+	}
 	for i, pu := range p.Punkte {
 		seite(16)
-		pdf.SetFont("lib", "B", 11)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, 5.5, fmt.Sprintf("TOP %d: %s", i+1, pu.Titel), "", "L", false)
-		y = pdf.GetY() + 1
+		y = fliesstext(pdf, y, leftX, rightX-leftX, 5.5, "B", 11, fmt.Sprintf("TOP %d: %s", i+1, pu.Titel), 262, weiter) + 1
 		if pu.Text != "" {
-			for _, absatz := range strings.Split(pu.Text, "\n") {
-				seite(6)
-				pdf.SetFont("lib", "", 10)
-				pdf.SetXY(leftX, y)
-				pdf.MultiCell(rightX-leftX, 5, absatz, "", "L", false)
-				y = pdf.GetY()
-			}
-			y++
+			y = fliesstext(pdf, y, leftX, rightX-leftX, 5, "", 10, pu.Text, 262, weiter) + 1
 		}
 		if b := pu.Beschluss; b != nil {
 			seite(14)

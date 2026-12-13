@@ -189,19 +189,7 @@ func briefText(pdf *fpdf.Fpdf, s Settings, y float64, betreff, text string) {
 	pdf.SetTextColor(0, 0, 0)
 	y = pdf.GetY() + 5
 	pdf.SetFont("lib", "", 10.5)
-	for _, absatz := range strings.Split(text, "\n") {
-		if y > 268 {
-			pdf.AddPage()
-			y = 20
-		}
-		pdf.SetXY(leftX, y)
-		if strings.TrimSpace(absatz) == "" {
-			y += 3.5
-			continue
-		}
-		pdf.MultiCell(rightX-leftX, 5.4, absatz, "", "L", false)
-		y = pdf.GetY()
-	}
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.4, "", 10.5, text, 275, neueSeiteOben(pdf))
 	if y > 262 {
 		pdf.AddPage()
 		y = 20

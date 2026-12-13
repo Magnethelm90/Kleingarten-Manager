@@ -202,10 +202,7 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 		}
 	}
 	text := func(font string, size float64, hoehe float64, t string) {
-		pdf.SetFont("lib", font, size)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, hoehe, t, "", "L", false)
-		y = pdf.GetY()
+		y = fliesstext(pdf, y, leftX, rightX-leftX, hoehe, font, size, t, 280, neueSeiteOben(pdf))
 	}
 	titel := map[string]string{"fragebogen": b.Titel, "erfassung": "Erfassungsbogen: " + b.Titel, "auswertung": "Auswertung: " + b.Titel}[art]
 	pdf.SetFont("lib", "B", 15)
