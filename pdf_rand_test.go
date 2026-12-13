@@ -198,6 +198,7 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 		alt, neu := 1234.5, 0.0
 		ab := app.st.d.Jahre[yearKey(jahr)].Ablesungen[p.ID]
 		ab.WasserWechsel = &ZaehlerWechsel{AltEnde: &alt, NeueNr: langerText(40), NeuStart: &neu}
+		ab.Hinweis = langerText(300) // steht auf der Rechnung
 		app.st.d.Jahre[yearKey(jahr)].Ablesungen[p.ID] = ab
 		app.st.d.Mandate = append(app.st.d.Mandate, Mandat{ID: newID(), PaechterID: p.ID, Referenz: fmt.Sprintf("M-%03d", n), Kontoinhaber: langerText(70),
 			IBAN: "DE02120300000000202051", Unterschrieben: fmt.Sprintf("%d-01-01", jahr), Monatsbetrag: 20, Rechnungen: true})
@@ -307,6 +308,13 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 				}
 			}
 		}
+	}
+	// PDFs, die nur per POST entstehen
+	aktuell = "POST /api/admin/aushang"
+	muss("POST", "/api/admin/aushang", map[string]any{"titel": langerText(80), "text": strings.Repeat(langerText(300)+"\n", 5), "zusatz": langerText(120), "datum": tag("05-01")})
+	for _, v := range brieftextVorlagen {
+		aktuell = "POST /api/admin/brieftexte/" + v.Key + "/probe"
+		muss("POST", "/api/admin/brieftexte/"+v.Key+"/probe", map[string]any{"text": langerText(v.grenze())})
 	}
 	for p := range ohnePDF {
 		if os.Getenv("KM_PDF_LISTE") != "" {

@@ -446,8 +446,7 @@ func buildMaengelschreiben(s Settings, p Paechter, ms []Mangel, frist, stufe str
 	case "zweit":
 		einleitung = "trotz unserer Aufforderung und Erinnerung sind die folgenden Mängel in Ihrem Garten nicht beseitigt:"
 	}
-	pdf.MultiCell(rightX-leftX, 5.2, s.Brieftexte.text("anrede", nil)+"\n\n"+einleitung, "", "L", false)
-	y = pdf.GetY() + 3
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.2, "", 10, s.Brieftexte.text("anrede", nil)+"\n\n"+einleitung, 280, neueSeiteOben(pdf)) + 3
 	for i, m := range ms {
 		if y > 262 {
 			pdf.AddPage()
@@ -457,12 +456,9 @@ func buildMaengelschreiben(s Settings, p Paechter, ms []Mangel, frist, stufe str
 		pdf.SetXY(leftX, y)
 		pdf.CellFormat(8, 5.2, fmt.Sprintf("%d.", i+1), "", 0, "L", false, 0, "")
 		pdf.SetXY(leftX+8, y)
-		pdf.CellFormat(rightX-leftX-8, 5.2, fmt.Sprintf("%s – festgestellt am %s", m.Art, germanDate(m.Datum)), "", 0, "L", false, 0, "")
+		pdf.CellFormat(rightX-leftX-8, 5.2, passendKleinStil(pdf, "B", fmt.Sprintf("%s – festgestellt am %s", m.Art, germanDate(m.Datum)), rightX-leftX-8, 10, 7), "", 0, "L", false, 0, "")
 		y += 5.4
-		pdf.SetFont("lib", "", 10)
-		pdf.SetXY(leftX+8, y)
-		pdf.MultiCell(rightX-leftX-8, 5.2, m.Beschreibung, "", "L", false)
-		y = pdf.GetY() + 2.5
+		y = fliesstext(pdf, y, leftX+8, rightX-leftX-8, 5.2, "", 10, m.Beschreibung, 280, neueSeiteOben(pdf)) + 2.5
 		if len(m.FotoBytes) > 0 {
 			if cfg, _, err := image.DecodeConfig(bytes.NewReader(m.FotoBytes)); err == nil && cfg.Width > 0 {
 				bw := 70.0
@@ -494,9 +490,7 @@ func buildMaengelschreiben(s Settings, p Paechter, ms []Mangel, frist, stufe str
 		key = "maengelZweit"
 	}
 	text := s.Brieftexte.text(key, map[string]string{"Frist": germanDate(frist)})
-	pdf.MultiCell(rightX-leftX, 5.2, text, "", "L", false)
-	y = pdf.GetY() + 8
-	pdf.SetXY(leftX, y)
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.2, "", 10, text, 280, neueSeiteOben(pdf)) + 8
 	grussUnterschrift(pdf, s, y)
 	return pdfBytes(pdf)
 }
