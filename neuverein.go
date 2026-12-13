@@ -45,7 +45,7 @@ func (s *Store) musterwerteLocked(heute time.Time) []string {
 // startjahrAenderbarLocked: Das erste Abrechnungsjahr darf gewechselt werden, solange es nur ein Jahr gibt und darin
 // nichts gebucht ist. Pächter und Zählerstände dürfen schon eingetragen sein; sie wandern mit ins neue Jahr.
 func (s *Store) startjahrAenderbarLocked() bool {
-	if len(s.d.Rechnungen) > 0 || len(s.d.Jahre) != 1 || len(s.d.Vorauszahlungen) > 0 || len(s.d.Spenden) > 0 || len(s.d.Haushalt) > 0 || len(s.d.Kassenpruefungen) > 0 {
+	if len(s.d.Rechnungen) > 0 || len(s.d.Jahre) != 1 || len(s.d.Vorauszahlungen) > 0 || len(s.d.Spenden) > 0 || len(s.d.Haushalt) > 0 || len(s.d.Kassenpruefungen) > 0 || len(s.d.Lastschriften) > 0 {
 		return false
 	}
 	for _, j := range s.d.Jahre {
@@ -98,6 +98,13 @@ func (a *App) handleStartjahr(w http.ResponseWriter, r *http.Request) {
 		}
 		a.st.d.Jahre = map[string]*Jahr{yearKey(in.Jahr): j}
 		a.st.d.Settings.Jahr = in.Jahr
+		// schon gebuchte Stunden aus Arbeitseinsätzen wandern mit (ihre Stunden stehen in den Ablesungen des Jahres);
+		// sonst zeigten sie auf ein Jahr, das es nicht mehr gibt, und ein späteres Ändern zählte doppelt
+		for i := range a.st.d.Einsatzstunden {
+			if a.st.d.Einsatzstunden[i].Jahr == alt {
+				a.st.d.Einsatzstunden[i].Jahr = in.Jahr
+			}
+		}
 		a.st.audit("Erstes Abrechnungsjahr: %d (vorher %d)", in.Jahr, alt)
 	}
 	// Rechnungen gehen Anfang des Folgejahres hinaus; ein Datum in der Vergangenheit wäre auf der Rechnung falsch

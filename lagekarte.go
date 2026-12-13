@@ -194,7 +194,8 @@ func startMassstab(pos map[string]LagePos, bildBreite int) float64 {
 		}
 		ziel = math.Max(800, float64(maxX)+200)
 	}
-	return math.Round(ziel/float64(bildBreite)*1000) / 1000
+	// im selben Bereich, den das Speichern des Lageplans annimmt (sonst ließe sich der Plan danach nicht speichern)
+	return math.Min(20, math.Max(0.02, math.Round(ziel/float64(bildBreite)*1000)/1000))
 }
 
 // verkleinern skaliert ein Bild so, dass die längere Kante höchstens maxKante Bildpunkte hat (Mittelwert über die

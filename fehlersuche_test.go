@@ -521,3 +521,51 @@ func TestImportBerechneteUmlage(t *testing.T) {
 		t.Errorf("Ida: abweichende Umlage fehlt")
 	}
 }
+
+// Erstes Abrechnungsjahr wechseln: gebuchte Einsatzstunden ziehen mit; ein späteres Ändern des Einsatzes zählt nicht doppelt.
+func TestStartjahrMitEinsatzstunden(t *testing.T) {
+	app, h := newTestApp(t)
+	p := decode[Paechter](t, do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "1", "name": "Erika", "gartennr": "1", "gartengroesse": 300}))
+	app.st.mu.Lock()
+	alt := app.st.d.Settings.Jahr
+	app.st.d.Termine = []Termin{{ID: "t1", Datum: fmt.Sprintf("%d-05-01", alt), Titel: "Einsatz", Art: "Arbeitseinsatz"}}
+	app.st.mu.Unlock()
+	if rec := do(h, "PUT", "/api/admin/termine/t1/stunden", map[string]any{"jahr": alt, "eintraege": []map[string]any{{"paechterId": p.ID, "stunden": 4}}}); rec.Code != 200 {
+		t.Fatalf("Einsatz: %d %s", rec.Code, rec.Body)
+	}
+	neu := time.Now().Year()
+	if neu == alt {
+		neu = alt + 1
+	}
+	if rec := do(h, "POST", "/api/admin/startjahr", map[string]any{"jahr": neu}); rec.Code != 200 {
+		t.Fatalf("Startjahr: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "PUT", "/api/admin/termine/t1/stunden", map[string]any{"jahr": neu, "eintraege": []map[string]any{{"paechterId": p.ID, "stunden": 4}}}); rec.Code != 200 {
+		t.Fatalf("Einsatz erneut: %d %s", rec.Code, rec.Body)
+	}
+	app.st.mu.Lock()
+	defer app.st.mu.Unlock()
+	if s := app.st.d.Jahre[yearKey(neu)].Ablesungen[p.ID].Stunden; s == nil || *s != 4 {
+		wert := -1.0
+		if s != nil {
+			wert = *s
+		}
+		t.Errorf("Stunden nach Jahreswechsel im Assistenten und erneutem Speichern: %g, erwartet 4", wert)
+	}
+}
+
+// Drittelregelung: Eine Schätzung beim früheren Pächter zählt nach dem Wechsel nicht für den neuen.
+func TestNutzungNurBeimJetzigenPaechter(t *testing.T) {
+	s := &Store{d: &Data{
+		Paechter:  []Paechter{{ID: "alt", Gartennr: "7", Geloescht: true}, {ID: "neu", Gartennr: "7", Name: "Neu"}},
+		Nutzungen: []Nutzung{{ID: "n1", Gartennr: "7", PaechterID: "alt", Datum: "2025-06-01", Anbau: 10, Erholung: 80, Bebauung: 10}},
+	}}
+	z := s.nutzungUebersichtLocked()
+	if len(z) != 1 || z[0].Letzte != nil || z[0].Unter {
+		t.Fatalf("Schätzung des Vorgängers zählt beim neuen Pächter: %+v", z)
+	}
+	s.d.Nutzungen = append(s.d.Nutzungen, Nutzung{ID: "n2", Gartennr: "7", PaechterID: "neu", Datum: "2026-06-01", Anbau: 20, Erholung: 70, Bebauung: 10})
+	if z := s.nutzungUebersichtLocked(); z[0].Letzte == nil || z[0].Letzte.ID != "n2" || !z[0].Unter {
+		t.Fatalf("eigene Schätzung fehlt: %+v", z)
+	}
+}
