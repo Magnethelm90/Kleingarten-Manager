@@ -858,3 +858,50 @@ func TestFalleDatenNachSperre(t *testing.T) {
 	})
 	meldeAlle(t, "DatenNachSperre", funde)
 }
+
+// TestFalleProtokollVorSpeichern: Ein Eintrag ins Änderungsprotokoll (audit) muss vor dem Speichern stehen. Kommt er
+// erst danach, steht er nur im Speicher und fehlt in der Datei, wenn das Programm vor dem nächsten Speichern endet.
+func TestFalleProtokollVorSpeichern(t *testing.T) {
+	q := ladeQuelltext(t)
+	var funde []string
+	pruefe := func(name string, body *ast.BlockStmt) {
+		var speichern, protokoll []token.Pos
+		ast.Inspect(body, func(n ast.Node) bool {
+			if fl, ok := n.(*ast.FuncLit); ok && fl.Body != body {
+				return false
+			}
+			c, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if o := q.aufgerufen(c); o != nil {
+				switch o.Name() {
+				case "saveLocked", "speichernUndAntworten":
+					speichern = append(speichern, c.Pos())
+				case "audit":
+					protokoll = append(protokoll, c.Pos())
+				}
+			}
+			return true
+		})
+		if len(speichern) == 0 {
+			return
+		}
+		letztesSpeichern := speichern[len(speichern)-1]
+		for _, p := range protokoll {
+			if p > speichern[0] && p > letztesSpeichern {
+				funde = append(funde, fmt.Sprintf("%s (%s): audit() nach dem letzten Speichern – der Eintrag fehlt in der Datei", q.stelle(p), name))
+			}
+		}
+	}
+	q.funktionen(func(fd *ast.FuncDecl) {
+		pruefe(fd.Name.Name, fd.Body)
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if fl, ok := n.(*ast.FuncLit); ok {
+				pruefe(fd.Name.Name+" (Funktionsliteral)", fl.Body)
+			}
+			return true
+		})
+	})
+	meldeAlle(t, "ProtokollVorSpeichern", funde)
+}

@@ -319,3 +319,69 @@ func TestRiesigeBetraege(t *testing.T) {
 		t.Fatalf("Buchungen: %+v %v", b, err)
 	}
 }
+
+// Abgleich: Einsatzstunden vom anderen Rechner werden gebucht (außer die Stunden kamen schon mit den Zählerständen),
+// damit ein späteres Ändern des Einsatzes keine von Hand eingetragenen Stunden zurücknimmt. Zählerstände laufen
+// durch dieselbe Prüfung wie die Eingabe, Belege reisen nicht mit, und der Protokolleintrag steht in der Datei.
+func TestAbgleichEinsatzstundenUndPruefung(t *testing.T) {
+	a, h := newTestApp(t)
+	p := decode[Paechter](t, do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "1", "name": "Erika", "gartennr": "1", "gartengroesse": 300}))
+	q := decode[Paechter](t, do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "2", "name": "Hans", "gartennr": "2", "gartengroesse": 300}))
+	a.st.mu.Lock()
+	jahr := a.st.d.Settings.Jahr
+	k := yearKey(jahr)
+	a.st.d.Jahre[k].Ablesungen[p.ID] = Ablesung{Stunden: fp(2)} // hier von Hand eingetragen
+	a.st.mu.Unlock()
+	d := decode[abgleichDatei](t, do(h, "GET", "/api/admin/abgleich", nil))
+	d.Termine = []Termin{{ID: "t1", Datum: fmt.Sprintf("%d-05-01", jahr), Titel: "Einsatz", Art: "Arbeitseinsatz"}}
+	d.Stunden = []EinsatzStunden{{TerminID: "t1", Jahr: jahr, PaechterID: p.ID, Stunden: 4}, {TerminID: "t1", Jahr: jahr, PaechterID: q.ID, Stunden: 4}}
+	d.Jahre[k].Ablesungen[p.ID] = Ablesung{Stunden: fp(4)}
+	d.Jahre[k].Ablesungen[q.ID] = Ablesung{Stunden: fp(4), WasserAkt: fp(-5)}
+	d.Jahre[k] = abgleichJahr{Ablesungen: d.Jahre[k].Ablesungen, Ausgaben: []Ausgabe{{ID: "x1", Datum: fmt.Sprintf("%d-03-01", jahr), Beschreibung: "Porto", Betrag: 5, Belege: []string{"Belege/fremd.pdf"}, Geprueft: true}}}
+	if rec := do(h, "POST", "/api/admin/abgleich?anwenden=1", d); rec.Code != 200 {
+		t.Fatalf("Abgleich: %d %s", rec.Code, rec.Body)
+	}
+	st2, err := openStore(a.st.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gefunden := false
+	for _, e := range st2.d.AuditLog {
+		gefunden = gefunden || strings.Contains(e.Aktion, "Abgleich übernommen")
+	}
+	if !gefunden {
+		t.Error("Protokolleintrag zum Abgleich fehlt in der gespeicherten Datei")
+	}
+	stunden := func(id string) float64 {
+		a.st.mu.Lock()
+		defer a.st.mu.Unlock()
+		if s := a.st.d.Jahre[k].Ablesungen[id].Stunden; s != nil {
+			return *s
+		}
+		return -1
+	}
+	if s := stunden(p.ID); s != 6 {
+		t.Errorf("Erika: %g Stunden, erwartet 2 von Hand + 4 Einsatz", s)
+	}
+	if s := stunden(q.ID); s != 4 { // Zählerstände abgelehnt, die Stunden des Einsatzes aber gebucht
+		t.Errorf("Hans: %g Stunden, erwartet 4", s)
+	}
+	a.st.mu.Lock()
+	if w := a.st.d.Jahre[k].Ablesungen[q.ID].WasserAkt; w != nil {
+		t.Errorf("Hans: negativer Zählerstand übernommen: %g", *w)
+	}
+	a.st.mu.Unlock()
+	// Einsatz hier noch einmal speichern (gleiche Stunden): von Hand eingetragene Stunden bleiben
+	if rec := do(h, "PUT", "/api/admin/termine/t1/stunden", map[string]any{"jahr": jahr, "eintraege": []map[string]any{{"paechterId": p.ID, "stunden": 4}}}); rec.Code != 200 {
+		t.Fatalf("Einsatz speichern: %d %s", rec.Code, rec.Body)
+	}
+	if s := stunden(p.ID); s != 6 {
+		t.Errorf("Erika nach erneutem Speichern des Einsatzes: %g Stunden, erwartet 6", s)
+	}
+	a.st.mu.Lock()
+	aus := a.st.d.Jahre[k].Ausgaben
+	a.st.mu.Unlock()
+	if len(aus) != 1 || len(aus[0].Belege) != 0 || aus[0].Geprueft {
+		t.Errorf("Ausgabe: %+v", aus)
+	}
+}
