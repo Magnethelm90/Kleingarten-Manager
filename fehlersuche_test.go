@@ -569,3 +569,12 @@ func TestNutzungNurBeimJetzigenPaechter(t *testing.T) {
 		t.Fatalf("eigene Schätzung fehlt: %+v", z)
 	}
 }
+
+// Einzelpreise mit mehr als 2 Nachkommastellen (Strom 0,3456 €/kWh, Pacht 0,035 €/m²) werden nicht gerundet gedruckt.
+func TestFmtPreis(t *testing.T) {
+	for x, want := range map[float64]string{0.3456: "0,3456 €", 0.035: "0,035 €", 2.04: "2,04 €", 0.5: "0,50 €", 3: "3,00 €", 1234.5: "1.234,50 €", 0: "0,00 €"} {
+		if got := fmtPreis(x); got != want {
+			t.Errorf("fmtPreis(%g) = %q, erwartet %q", x, got, want)
+		}
+	}
+}

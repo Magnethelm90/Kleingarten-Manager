@@ -174,11 +174,11 @@ func buildUebergabe(d uebergabeDaten, heute time.Time) ([]byte, error) {
 
 	y = mappeAbschnitt(pdf, s, y, "Preise und Regeln "+strconv.Itoa(s.Jahr))
 	y = mappeTabelle(pdf, y, [][2]string{
-		{"Wasser", fmt.Sprintf("%s je m³, Grundpreis %s", fmtEUR(s.WasserPreis), fmtEUR(s.WasserGrundpreis))},
-		{"Strom", fmt.Sprintf("%s je kWh, Grundpreis %s", fmtEUR(s.EnergiePreis), fmtEUR(s.EnergieGrundpreis))},
-		{"Pacht", fmtEUR(s.PachtJeQm) + " je m²"},
+		{"Wasser", fmt.Sprintf("%s je m³, Grundpreis %s", fmtPreis(s.WasserPreis), fmtEUR(s.WasserGrundpreis))},
+		{"Strom", fmt.Sprintf("%s je kWh, Grundpreis %s", fmtPreis(s.EnergiePreis), fmtEUR(s.EnergieGrundpreis))},
+		{"Pacht", fmtPreis(s.PachtJeQm) + " je m²"},
 		{"Beiträge", fmt.Sprintf("Verein %s, Verband %s, Umlage %s", fmtEUR(s.Vereinsbeitrag), fmtEUR(s.Territorialverband), fmtEUR(s.UmlageStandard))},
-		{"Gemeinschaftsarbeit", fmt.Sprintf("%s Stunden, je fehlende Stunde %s", fmtFlex(s.Pflichtstunden), fmtEUR(s.NachzahlungJeStd))},
+		{"Gemeinschaftsarbeit", fmt.Sprintf("%s Stunden, je fehlende Stunde %s", fmtFlex(s.Pflichtstunden), fmtPreis(s.NachzahlungJeStd))},
 		{"Bankverbindung", strings.TrimSpace(s.BankName + " " + s.IBAN)},
 	})
 

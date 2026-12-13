@@ -308,7 +308,7 @@ func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Resul
 		span(1, 1, gpLabel, "R")
 		span(2, 2, fmtEUR(gp), "R")
 		span(3, 3, preisLabel, "R")
-		span(4, 4, fmtEUR(preis), "R")
+		span(4, 4, fmtPreis(preis), "R")
 		span(5, 5, sumLabel, "R")
 		font("B", 10)
 		span(6, 6, fmtEUR(summe), "R")

@@ -125,9 +125,9 @@ func buildPachtvertrag(d pachtvertragDaten) ([]byte, error) {
 	titel(para("Pacht und weitere Kosten"))
 	kosten := fmt.Sprintf("Die Pacht beträgt %s je m² und Jahr, für diesen Garten also %s jährlich. Hinzu kommen der Mitgliedsbeitrag (%s), der Beitrag an den Verband (%s) und die Umlage (%s). "+
 		"Wasser und Strom werden nach Zählerstand zu den jeweils beschlossenen Preisen abgerechnet (derzeit %s je m³ Wasser und %s je kWh Strom zuzüglich Grundpreis).",
-		fmtEUR(s.PachtJeQm), fmtEUR(round2(s.PachtJeQm*p.Gartengroesse)), fmtEUR(s.Vereinsbeitrag), fmtEUR(s.Territorialverband), fmtEUR(s.UmlageStandard), fmtEUR(s.WasserPreis), fmtEUR(s.EnergiePreis))
+		fmtPreis(s.PachtJeQm), fmtEUR(round2(s.PachtJeQm*p.Gartengroesse)), fmtEUR(s.Vereinsbeitrag), fmtEUR(s.Territorialverband), fmtEUR(s.UmlageStandard), fmtPreis(s.WasserPreis), fmtPreis(s.EnergiePreis))
 	if s.Pflichtstunden > 0 {
-		kosten += fmt.Sprintf(" Der Pächter leistet %s Stunden Gemeinschaftsarbeit im Jahr; für jede fehlende Stunde werden %s berechnet.", fmtFlex(s.Pflichtstunden), fmtEUR(s.NachzahlungJeStd))
+		kosten += fmt.Sprintf(" Der Pächter leistet %s Stunden Gemeinschaftsarbeit im Jahr; für jede fehlende Stunde werden %s berechnet.", fmtFlex(s.Pflichtstunden), fmtPreis(s.NachzahlungJeStd))
 	}
 	kosten += fmt.Sprintf(" Der Verein stellt jährlich eine Rechnung; der Betrag ist bis zum genannten Termin auf das Konto %s (%s) zu zahlen. Änderungen der Beträge beschließt die Mitgliederversammlung.", s.IBAN, s.BankName)
 	absatz(kosten)
