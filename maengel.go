@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"maps"
 	_ "image/jpeg"
 	_ "image/png"
 	"net/http"
@@ -50,6 +51,13 @@ func stufeGueltig(k string) bool {
 		}
 	}
 	return false
+}
+
+// kopie liefert einen Mangel, den man nach dem Freigeben der Datensperre noch lesen darf: Stufen ist eine Map, die
+// sonst mit dem Original geteilt wäre (gleichzeitiges Lesen und Schreiben einer Map beendet das Programm).
+func (m Mangel) kopie() Mangel {
+	m.Stufen = maps.Clone(m.Stufen)
+	return m
 }
 
 // hoechsteStufe: wie weit der Fahrplan bei diesem Mangel ist (-1 = noch kein Schreiben).
@@ -532,7 +540,7 @@ func (a *App) maengelschreibenPDF(r *http.Request) ([]byte, string, error) {
 		for _, m := range a.st.d.Maengel {
 			if m.ErledigtAm == "" && m.Gartennr == nr {
 				m.FotoBytes = a.st.fotoLaden(m)
-				ms = append(ms, m)
+				ms = append(ms, m.kopie())
 			}
 		}
 	}

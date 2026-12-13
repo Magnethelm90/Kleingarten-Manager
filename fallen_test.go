@@ -560,3 +560,301 @@ func TestFalleDatensperre(t *testing.T) {
 	}
 	meldeAlle(t, "Datensperre", funde)
 }
+
+// ---------------------------------------------------------------- Daten nach dem Freigeben der Sperre
+
+// referenzTyp: Über einen Wert dieses Typs käme man nach dem Freigeben der Sperre noch an die gemeinsamen Daten
+// (Zeiger auf Strukturen, Listen, Maps; als Feld einer kopierten Struktur nur Maps und Zeiger). Zeiger auf einfache
+// Werte (*float64 in Ablesung) zählen nicht: Sie werden nie an Ort und Stelle geändert, sondern ersetzt.
+func referenzTyp(t types.Type, tiefe int) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return !einfacherWert(u.Elem())
+	case *types.Slice:
+		// Listen in einer kopierten Struktur (Gutschriften einer Rechnung) teilt die Kopie mit dem Original; das ist
+		// sicher, solange das Programm solche Listen nur ersetzt oder anhängt, nie Elemente an Ort und Stelle ändert
+		return tiefe == 0
+	case *types.Map:
+		return true
+	case *types.Struct:
+		if tiefe > 0 {
+			return false
+		}
+		for i := 0; i < u.NumFields(); i++ {
+			if referenzTyp(u.Field(i).Type(), tiefe+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// aliasAnalyse markiert in einem Rumpf die Variablen, die auf gemeinsame Daten zeigen: zugewiesen innerhalb der
+// Bereiche aus einem Ausdruck, der selbst auf die Daten zeigt (a.st.d.X, Feld oder Element einer markierten
+// Variablen, Ergebnis einer Funktion, die Daten-Referenzen zurückgibt, append davon, Struktur mit solchen Feldern).
+type aliasAnalyse struct {
+	q           *quelltext
+	gibtZurueck map[types.Object]bool // Funktionen, deren Ergebnis auf die Daten zeigen kann
+}
+
+func (a *aliasAnalyse) markiere(body *ast.BlockStmt, bereiche [][2]token.Pos) (map[types.Object]token.Pos, func(ast.Expr) bool) {
+	q := a.q
+	markiert := map[types.Object]token.Pos{}
+	var kette func(e ast.Expr) bool
+	var zeigt func(e ast.Expr) bool
+	kette = func(e ast.Expr) bool {
+		switch x := e.(type) {
+		case *ast.Ident:
+			_, ok := markiert[q.info.Uses[x]]
+			return ok
+		case *ast.SelectorExpr:
+			return q.feldZugriff(x) || kette(x.X)
+		case *ast.IndexExpr:
+			return kette(x.X)
+		case *ast.SliceExpr:
+			return kette(x.X)
+		case *ast.StarExpr:
+			return kette(x.X)
+		case *ast.UnaryExpr:
+			return x.Op == token.AND && kette(x.X)
+		case *ast.ParenExpr:
+			return kette(x.X)
+		case *ast.CallExpr:
+			if o := q.aufgerufen(x); o != nil && a.gibtZurueck[o] {
+				return true
+			}
+		}
+		return false
+	}
+	zeigt = func(e ast.Expr) bool {
+		switch x := e.(type) {
+		case *ast.CompositeLit:
+			for _, el := range x.Elts {
+				if kv, ok := el.(*ast.KeyValueExpr); ok {
+					el = kv.Value
+				}
+				if zeigt(el) {
+					return true
+				}
+			}
+			return false
+		case *ast.CallExpr:
+			if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "append" {
+				// append([]T{}, quelle...) kopiert die Elemente: gefährlich nur, wenn die Elemente selbst Zeiger oder Maps sind
+				if x.Ellipsis.IsValid() && len(x.Args) == 2 && !zeigt(x.Args[0]) {
+					if tv, ok := q.info.Types[x]; ok {
+						if sl, ok := tv.Type.Underlying().(*types.Slice); ok && !referenzTyp(sl.Elem(), 1) {
+							return false
+						}
+					}
+				}
+				for _, arg := range x.Args {
+					if zeigt(arg) {
+						return true
+					}
+				}
+				return false
+			}
+			if o := q.aufgerufen(x); o != nil && a.gibtZurueck[o] {
+				return true // auch bei mehreren Ergebnissen (v, ok := viewLocked(…)); setze prüft den Typ je Variable
+			}
+		case *ast.ParenExpr:
+			return zeigt(x.X)
+		}
+		tv, ok := q.info.Types[e]
+		return ok && tv.Type != nil && referenzTyp(tv.Type, 0) && kette(e)
+	}
+	setze := func(lhs ast.Expr, p token.Pos) bool {
+		id, ok := lhs.(*ast.Ident)
+		if !ok || id.Name == "_" {
+			return false
+		}
+		o := q.info.Defs[id]
+		if o == nil {
+			o = q.info.Uses[id]
+		}
+		if o == nil || !referenzTyp(o.Type(), 0) {
+			return false
+		}
+		if _, schon := markiert[o]; schon {
+			return false
+		}
+		markiert[o] = p
+		return true
+	}
+	for geaendert := true; geaendert; {
+		geaendert = false
+		ast.Inspect(body, func(n ast.Node) bool {
+			if _, ok := n.(*ast.FuncLit); ok {
+				return false
+			}
+			if n == nil || !imBereich(bereiche, n.Pos()) {
+				return true
+			}
+			switch x := n.(type) {
+			case *ast.AssignStmt:
+				for i, l := range x.Lhs {
+					r := x.Rhs[0]
+					if len(x.Rhs) == len(x.Lhs) {
+						r = x.Rhs[i]
+					}
+					if zeigt(r) && setze(l, x.Pos()) {
+						geaendert = true
+					}
+				}
+			case *ast.ValueSpec:
+				for i, l := range x.Names {
+					if i < len(x.Values) && zeigt(x.Values[i]) && setze(l, x.Pos()) {
+						geaendert = true
+					}
+				}
+			case *ast.RangeStmt:
+				if kette(x.X) {
+					if x.Key != nil && setze(x.Key, x.Pos()) {
+						geaendert = true
+					}
+					if x.Value != nil && setze(x.Value, x.Pos()) {
+						geaendert = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	return markiert, zeigt
+}
+
+// einfacherWert: Grundtyp oder kleine Struktur nur aus Grundtypen und Zeigern darauf (z. B. ZaehlerWechsel). Solche
+// Werte ersetzt das Programm immer als Ganzes, statt sie an Ort und Stelle zu ändern.
+func einfacherWert(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return true
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			ft := u.Field(i).Type()
+			if p, ok := ft.Underlying().(*types.Pointer); ok {
+				ft = p.Elem()
+			}
+			if _, ok := ft.Underlying().(*types.Basic); !ok {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// TestFalleDatenNachSperre: Was unter a.st.mu aus den Daten geholt wird und auf die gemeinsamen Daten zeigt
+// (Zeiger auf eine Rechnung, die Liste der Pächter, die Map der Ablesungen in einer yearView …), darf nach
+// Unlock() nicht mehr gelesen werden – sonst liest der Handler, während ein anderer schreibt. Bei Maps beendet
+// Go das Programm dann sofort (»concurrent map read and map write«). Abhilfe: unter der Sperre fertig
+// rechnen oder eine echte Kopie (slices.Clone, eigene Struktur) mitnehmen.
+func TestFalleDatenNachSperre(t *testing.T) {
+	q := ladeQuelltext(t)
+	a := &aliasAnalyse{q: q, gibtZurueck: map[types.Object]bool{}}
+	// 1. Welche Funktionen geben Referenzen auf die Daten zurück? (ganzer Rumpf gilt als gesperrt, Fixpunkt)
+	for geaendert := true; geaendert; {
+		geaendert = false
+		q.funktionen(func(fd *ast.FuncDecl) {
+			o := q.info.Defs[fd.Name]
+			if a.gibtZurueck[o] || fd.Type.Results == nil {
+				return
+			}
+			alles := [][2]token.Pos{{fd.Body.Pos(), fd.Body.End()}}
+			_, zeigt := a.markiere(fd.Body, alles)
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				if _, ok := n.(*ast.FuncLit); ok {
+					return false
+				}
+				if r, ok := n.(*ast.ReturnStmt); ok {
+					for _, e := range r.Results {
+						if zeigt(e) {
+							a.gibtZurueck[o], geaendert = true, true
+						}
+					}
+				}
+				return true
+			})
+			// benannte Ergebnisse, die markiert sind
+		})
+	}
+	// 2. In jedem Rumpf mit Sperre: markierte Variablen nach Unlock()
+	var funde []string
+	pruefeRumpf := func(name string, body *ast.BlockStmt) {
+		bereiche := q.sperrBereiche(body)
+		if len(bereiche) == 0 {
+			return
+		}
+		markiert, _ := a.markiere(body, bereiche)
+		if len(markiert) == 0 {
+			return
+		}
+		// harmlos sind Vergleiche mit nil, len/cap und Neuzuweisungen
+		var stapel []ast.Node
+		gemeldet := map[types.Object]bool{}
+		ast.Inspect(body, func(n ast.Node) bool {
+			if n == nil {
+				stapel = stapel[:len(stapel)-1]
+				return true
+			}
+			stapel = append(stapel, n)
+			if _, ok := n.(*ast.FuncLit); ok && len(stapel) > 1 {
+				stapel = stapel[:len(stapel)-1]
+				return false
+			}
+			id, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			o := q.info.Uses[id]
+			start, ok := markiert[o]
+			if !ok || id.Pos() < start || imBereich(bereiche, id.Pos()) || gemeldet[o] {
+				return true
+			}
+			if len(stapel) >= 2 {
+				switch e := stapel[len(stapel)-2].(type) {
+				case *ast.BinaryExpr:
+					anders := e.Y
+					if e.Y == id {
+						anders = e.X
+					}
+					if i, ok := anders.(*ast.Ident); ok && i.Name == "nil" {
+						return true
+					}
+				case *ast.CallExpr:
+					if f, ok := e.Fun.(*ast.Ident); ok && (f.Name == "len" || f.Name == "cap") {
+						return true
+					}
+				case *ast.SelectorExpr:
+					// v.ReadOnly bei einer kopierten Struktur: das Feld liegt in der Kopie
+					if _, istStruktur := o.Type().Underlying().(*types.Struct); istStruktur && e.X == id {
+						if tv, ok := q.info.Types[e]; ok && !referenzTyp(tv.Type, 1) {
+							return true
+						}
+					}
+				case *ast.AssignStmt:
+					for _, l := range e.Lhs {
+						if l == id {
+							return true
+						}
+					}
+				}
+			}
+			gemeldet[o] = true
+			funde = append(funde, fmt.Sprintf("%s (%s): %s zeigt auf die Daten (unter der Sperre geholt) und wird nach Unlock() verwendet",
+				q.stelle(id.Pos()), name, id.Name))
+			return true
+		})
+	}
+	q.funktionen(func(fd *ast.FuncDecl) {
+		pruefeRumpf(fd.Name.Name, fd.Body)
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if fl, ok := n.(*ast.FuncLit); ok {
+				pruefeRumpf(fd.Name.Name+" (Funktionsliteral)", fl.Body)
+			}
+			return true
+		})
+	})
+	meldeAlle(t, "DatenNachSperre", funde)
+}

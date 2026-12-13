@@ -562,15 +562,21 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	if _, err := parseDate(in.Frist); err != nil || in.Frist < heute {
 		in.Frist = time.Now().AddDate(0, 0, 14).Format("2006-01-02")
 	}
+	// Die PDFs entstehen ohne Datensperre: deshalb Kopien der Rechnungen, keine Zeiger in die Daten
 	type mahnJob struct {
 		settings Settings
 		p        Paechter
-		rec      *Rechnung
+		rec      Rechnung
 		stufe    int
 	}
 	var jobs []mahnJob
+	schon := map[string]bool{}
 	a.st.mu.Lock()
 	for _, id := range in.IDs {
+		if schon[id] {
+			continue // doppelt ausgewählt: nur eine Mahnung
+		}
+		schon[id] = true
 		for _, x := range a.st.d.Rechnungen {
 			if x.ID != id {
 				continue
@@ -584,7 +590,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 			// Bankverbindung und Rechnungsdaten wie ausgestellt, die Brieftexte aber von heute (die Mahnung entsteht jetzt)
 			set := x.Settings
 			set.Brieftexte = a.st.d.Settings.Brieftexte
-			jobs = append(jobs, mahnJob{settings: set, p: x.Paechter, rec: x, stufe: x.naechsteMahnstufe()})
+			jobs = append(jobs, mahnJob{settings: set, p: x.Paechter, rec: *x, stufe: x.naechsteMahnstufe()})
 		}
 	}
 	a.st.mu.Unlock()
@@ -600,7 +606,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	}
 	var out []built
 	for _, j := range jobs {
-		pdf, err := buildMahnung(j.settings, j.p, j.rec, j.stufe, in.Frist)
+		pdf, err := buildMahnung(j.settings, j.p, &j.rec, j.stufe, in.Frist)
 		if err != nil {
 			writeErr(w, bad(j.p.Name+": "+err.Error()))
 			return
@@ -611,7 +617,9 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	if in.Vermerken {
 		a.st.mu.Lock()
 		for _, j := range jobs {
-			j.rec.Mahnungen = append(j.rec.Mahnungen, Mahnung{Stufe: j.stufe, Datum: heute, Frist: in.Frist})
+			if x := a.st.rechnungLocked(j.rec.ID); x != nil {
+				x.Mahnungen = append(x.Mahnungen, Mahnung{Stufe: j.stufe, Datum: heute, Frist: in.Frist})
+			}
 		}
 		a.st.audit("%d Mahnung(en) erstellt", len(jobs))
 		err := a.st.saveLocked()
@@ -682,14 +690,14 @@ func icsEscape(s string) string {
 // eines Jahres als Kalenderdatei (.ics) zum Import in den eigenen Kalender.
 func (a *App) handleICSExport(w http.ResponseWriter, r *http.Request) {
 	year := a.yearParam(r)
-	a.st.mu.Lock()
+	a.st.mu.Lock() // bis die Datei fertig ist: list zeigt auf die Rechnungen in den Daten
+	defer a.st.mu.Unlock()
 	var list []*Rechnung
 	for _, x := range a.st.d.Rechnungen {
 		if x.Jahr == year && x.Status == statusGueltig && x.Result.Gesamt >= 0 && openAmount(x) > 0 {
 			list = append(list, x)
 		}
 	}
-	a.st.mu.Unlock()
 	sort.SliceStable(list, func(i, j int) bool { return natLess(list[i].Paechter.Mitgliedsnr, list[j].Paechter.Mitgliedsnr) })
 
 	var b strings.Builder

@@ -27,7 +27,7 @@ func (a *App) maengelListePDF(r *http.Request) ([]byte, string, error) {
 	for _, m := range a.st.d.Maengel {
 		if gewaehlt[m.ID] {
 			m.FotoBytes = nil
-			l = append(l, m)
+			l = append(l, m.kopie())
 		}
 	}
 	a.st.mu.Unlock()
