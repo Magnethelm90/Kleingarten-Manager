@@ -290,7 +290,9 @@ func parseImport(table [][]string, raw bool, st Settings, existing []Paechter) (
 			if v, ok := parseNumber(u, raw); ok && validNum(v) {
 				p.UmlageAbweichend = &v
 			}
-		} else if u := get(fUmlage); u != "" {
+		} else if u := get(fUmlage); u != "" && !present[fUmlageAbw] {
+			// Gibt es eine Spalte »Umlage abweichend«, ist »Umlage« die berechnete Spalte der Jahresübersicht (bei
+			// einer Schlussrechnung 0 €) und keine Eingabe
 			if v, ok := parseNumber(u, raw); ok && validNum(v) && math.Abs(v-st.UmlageStandard) > 0.004 {
 				p.UmlageAbweichend = &v
 			}

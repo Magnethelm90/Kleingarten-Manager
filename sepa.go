@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -638,8 +639,9 @@ func (a *App) handleRuecklastschrift(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, bad("Das Abrechnungsjahr dieses Laufs ist abgeschlossen – die Rücklastschrift bitte von Hand verbuchen"))
 		return
 	}
-	for k := range l.Posten {
-		x := &l.Posten[k]
+	posten := slices.Clone(l.Posten) // neue Liste statt Ändern an Ort und Stelle (Kopien des Laufs teilen sie sonst)
+	for k := range posten {
+		x := &posten[k]
 		if x.EndToEnd != in.EndToEnd {
 			continue
 		}
@@ -649,6 +651,7 @@ func (a *App) handleRuecklastschrift(w http.ResponseWriter, r *http.Request) {
 		}
 		a.st.bucheLastschriftLocked(*l, *x, -1)
 		x.Zurueck = time.Now().Format("2006-01-02")
+		l.Posten = posten
 		a.st.audit("Rücklastschrift: %s über %s", x.Referenz, fmtEUR(x.Betrag))
 		if err := a.st.saveLocked(); err != nil {
 			writeErr(w, err)
@@ -795,11 +798,17 @@ func (d *Data) sepaPersonEntfernen(id string) bool {
 	}
 	d.Mandate = rest
 	for i := range d.Lastschriften {
-		for k := range d.Lastschriften[i].Posten {
-			if x := &d.Lastschriften[i].Posten[k]; x.PaechterID == id {
-				x.PaechterID, x.MandatID, changed = "", "", true
+		l := &d.Lastschriften[i]
+		if !slices.ContainsFunc(l.Posten, func(x LastschriftPosten) bool { return x.PaechterID == id }) {
+			continue
+		}
+		posten := slices.Clone(l.Posten) // neue Liste statt Ändern an Ort und Stelle
+		for k := range posten {
+			if posten[k].PaechterID == id {
+				posten[k].PaechterID, posten[k].MandatID, changed = "", "", true
 			}
 		}
+		l.Posten = posten
 	}
 	return changed
 }
@@ -812,10 +821,12 @@ func (d *Data) sepaBereinigen(aktuell int) int {
 		if l.Bereinigt || !fristAbgelaufen(y, aktuell) {
 			continue
 		}
-		for k := range l.Posten {
-			x := &l.Posten[k]
+		posten := slices.Clone(l.Posten) // neue Liste statt Ändern an Ort und Stelle
+		for k := range posten {
+			x := &posten[k]
 			x.Name, x.IBAN, x.BIC, x.PaechterID, x.MandatID, x.Zweck = fristAbgelaufenText, "", "", "", "", ""
 		}
+		l.Posten = posten
 		l.Bereinigt = true
 		n++
 	}

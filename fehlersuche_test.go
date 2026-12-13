@@ -495,3 +495,29 @@ func TestGutschriftSchreibenNachTeilzahlung(t *testing.T) {
 		t.Errorf("Hinweis im Gutschrift-Schreiben: %s", text)
 	}
 }
+
+// Import einer exportierten Jahresübersicht: Die berechnete Spalte »Umlage (€)« (bei Schlussrechnung 0 €) wird
+// nicht zur abweichenden Umlage.
+func TestImportBerechneteUmlage(t *testing.T) {
+	st := defaultSettings()
+	tab := [][]string{
+		{"Mitgliedsnr.", "Name", "Umlage abweichend (€)", "Umlage (€)"},
+		{"1", "Erika", "", "0"},
+		{"2", "Hans", "20", "20"},
+	}
+	rows, _, err := parseImport(tab, true, st, nil)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("%v %d", err, len(rows))
+	}
+	if rows[0].Paechter.UmlageAbweichend != nil {
+		t.Errorf("Erika: abweichende Umlage %v aus der berechneten Spalte", *rows[0].Paechter.UmlageAbweichend)
+	}
+	if u := rows[1].Paechter.UmlageAbweichend; u == nil || *u != 20 {
+		t.Errorf("Hans: abweichende Umlage fehlt")
+	}
+	// eigene Liste nur mit »Umlage«: weiterhin als abweichende Umlage gelesen, wenn sie vom Standard abweicht
+	rows, _, _ = parseImport([][]string{{"Mitgliedsnr.", "Name", "Umlage"}, {"3", "Ida", "12"}}, false, st, nil)
+	if u := rows[0].Paechter.UmlageAbweichend; u == nil || *u != 12 {
+		t.Errorf("Ida: abweichende Umlage fehlt")
+	}
+}

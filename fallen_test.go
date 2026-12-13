@@ -1049,6 +1049,13 @@ func TestFalleListenInEintraegen(t *testing.T) {
 						melde(x.Pos(), "löscht aus", f)
 					}
 				}
+			case *ast.UnaryExpr:
+				// &X.F[i]: Zeiger auf ein Element, um es danach zu ändern
+				if ix, ok := x.X.(*ast.IndexExpr); ok && x.Op == token.AND {
+					if f, ok := eintragsFeld(ix.X); ok {
+						melde(x.Pos(), "ändert (über einen Zeiger auf ein Element)", f)
+					}
+				}
 			}
 			return true
 		})

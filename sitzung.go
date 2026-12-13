@@ -167,8 +167,9 @@ func (a *App) handleSitzungSpeichern(w http.ResponseWriter, r *http.Request) {
 			alt[p.BeschlussID] = true
 		}
 	}
-	for i := range in.Punkte {
-		p := &in.Punkte[i]
+	eingabe := in.Punkte // Eingabe dieser Anfrage, gehört noch niemandem
+	for i := range eingabe {
+		p := &eingabe[i]
 		if !alt[p.BeschlussID] {
 			p.BeschlussID = "" // nur eigene Beschlüsse verknüpfen, nie fremde aus dem Beschlussbuch
 		}
