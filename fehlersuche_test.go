@@ -658,3 +658,46 @@ func TestWartungsplanTitelMitUmlauten(t *testing.T) {
 		t.Fatalf("Titel hat %d Zeichen statt 120", n)
 	}
 }
+
+// Die Jahresmeldung zählte den Verbandsbeitrag auch für Schlussrechnungen (Pächterwechsel), die keinen
+// Mitgliedsbeitrag enthalten.
+func TestJahresmeldungVerbandOhneSchlussrechnung(t *testing.T) {
+	app, h := newTestApp(t)
+	if rec := do(h, "POST", "/api/admin/beispieldaten", map[string]any{}); rec.Code != 200 {
+		t.Fatalf("Beispieldaten: %d", rec.Code)
+	}
+	verband := func() float64 {
+		m := decode[jahresmeldung](t, do(h, "GET", "/api/admin/jahresmeldung", nil))
+		for _, z := range m.Zeilen {
+			if strings.Contains(z.Angabe, "Territorialverband") {
+				return z.Wert
+			}
+		}
+		t.Fatal("Zeile Territorialverband fehlt")
+		return 0
+	}
+	app.st.mu.Lock()
+	s := app.st.d.Settings
+	var alt Paechter
+	for _, p := range aktivePaechter(app.st.d.Paechter) {
+		if r := calculate(s, p, app.st.d.Jahre[yearKey(s.Jahr)].Ablesungen[p.ID]); r.Vollstaendig && p.AusgeschiedenAm == "" &&
+			app.st.validInvoiceLocked(s.Jahr, p.ID) == nil {
+			alt = p
+			break
+		}
+	}
+	ab := app.st.d.Jahre[yearKey(s.Jahr)].Ablesungen[alt.ID]
+	app.st.mu.Unlock()
+	if alt.ID == "" || s.Territorialverband <= 0 {
+		t.Skip("keine passenden Beispieldaten")
+	}
+	vorher := verband()
+	rec := do(h, "POST", "/api/admin/paechterwechsel", map[string]any{"altId": alt.ID, "datum": fmt.Sprintf("%d-06-01", s.Jahr),
+		"wasserStand": *ab.WasserAkt, "stromStand": ab.StromAkt, "stunden": 0, "neu": map[string]any{"mitgliedsnr": "N-1", "name": "Neu"}})
+	if rec.Code != 200 {
+		t.Fatalf("Wechsel: %d %s", rec.Code, rec.Body)
+	}
+	if nachher := verband(); math.Abs(nachher-(vorher-s.Territorialverband)) > 0.001 {
+		t.Fatalf("Verbandsbeitrag nach dem Wechsel %v, erwartet %v", nachher, vorher-s.Territorialverband)
+	}
+}

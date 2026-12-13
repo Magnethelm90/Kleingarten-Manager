@@ -421,6 +421,9 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 	if wd := f.Weekday(); wd == time.Saturday || wd == time.Sunday {
 		return v, bad("Das Fälligkeitsdatum fällt auf ein Wochenende – bitte einen Bankarbeitstag wählen")
 	}
+	if !bankarbeitstag(f) {
+		return v, bad("Das Fälligkeitsdatum ist ein Bankfeiertag (Neujahr, Karfreitag, Ostermontag, 1. Mai oder Weihnachten) – bitte einen Bankarbeitstag wählen")
+	}
 	j := s.d.Jahre[yearKey(v.Jahr)]
 	if j == nil || j.Abgeschlossen {
 		return v, bad("Das Abrechnungsjahr ist abgeschlossen")

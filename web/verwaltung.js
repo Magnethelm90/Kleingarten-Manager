@@ -959,8 +959,25 @@ const isoTag = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2,
 const ibanKurz = (iban) => (iban && iban.length > 8 ? `${iban.slice(0, 4)} … ${iban.slice(-4)}` : iban || '');
 
 // Vorschlag fürs Fälligkeitsdatum: Vorauszahlung zum Fälligkeitstag des nächsten möglichen Monats, Rechnungen in einer Woche
+// Ostersonntag (Gaußsche Osterformel, wie ostersonntag() im Server)
+function ostersonntag(jahr) {
+  const a = jahr % 19, b = Math.floor(jahr / 100), c = jahr % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), hh = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - hh - k) % 7, m = Math.floor((a + 11 * hh + 22 * l) / 451);
+  return new Date(jahr, Math.floor((hh + l - 7 * m + 114) / 31) - 1, ((hh + l - 7 * m + 114) % 31) + 1);
+}
+// Bankarbeitstag: kein Wochenende, kein TARGET2-Feiertag (Neujahr, Karfreitag, Ostermontag, 1. Mai, 25./26. Dezember)
+function bankarbeitstag(d) {
+  if (d.getDay() === 0 || d.getDay() === 6) return false;
+  const m = d.getMonth() + 1, t = d.getDate();
+  if ((m === 1 && t === 1) || (m === 5 && t === 1) || (m === 12 && (t === 25 || t === 26))) return false;
+  const o = ostersonntag(d.getFullYear());
+  const tagNr = (x) => Math.round(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 864e5);
+  const diff = tagNr(d) - tagNr(o);
+  return diff !== -2 && diff !== 1;
+}
 function sepaFaelligVorschlag(art, tag) {
-  const werktag = (d) => { while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return d; };
+  const werktag = (d) => { while (!bankarbeitstag(d)) d.setDate(d.getDate() + 1); return d; };
   const frueh = new Date(); frueh.setDate(frueh.getDate() + 3);
   if (art === 'rechnungen') { const d = new Date(); d.setDate(d.getDate() + 7); return isoTag(werktag(d)); }
   let d = werktag(new Date(frueh.getFullYear(), frueh.getMonth(), tag || 1));

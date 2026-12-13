@@ -600,8 +600,9 @@ type kategorieSumme struct {
 type kassenbericht struct {
 	Jahr            int      `json:"jahr"`
 	Paechter        int      `json:"paechter"`
-	Ausgestellt     int      `json:"ausgestellt"`    // Werte aus ausgestellten Rechnungen
-	Berechnet       int      `json:"berechnet"`      // vollständig, aber noch nicht ausgestellt
+	Ausgestellt     int      `json:"ausgestellt"` // Werte aus ausgestellten Rechnungen
+	Berechnet       int      `json:"berechnet"`   // vollständig, aber noch nicht ausgestellt
+	mitBeitrag      int      // Rechnungen mit Mitgliedsbeitrag (ohne Schlussrechnungen), für die Jahresmeldung
 	Unvollstaendig  []string `json:"unvollstaendig"` // nicht enthalten
 	WasserVerbrauch float64  `json:"wasserVerbrauch"`
 	StromVerbrauch  float64  `json:"stromVerbrauch"`
@@ -728,6 +729,9 @@ func (s *Store) kassenberichtLocked(v yearView) kassenbericht {
 
 	add := func(a Ablesung, r Result) {
 		t := &k.Summen
+		if a.Schluss == "" {
+			k.mitBeitrag++
+		}
 		if r.WasserVerbrauch != nil {
 			k.WasserVerbrauch += *r.WasserVerbrauch
 		}
