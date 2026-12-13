@@ -227,8 +227,8 @@ func buildVorabankuendigung(s Settings, sepa SepaEinstellungen, jahr int, l []vo
 		var termine []string
 		for mo := 1; mo <= 12; mo++ {
 			d := naechsterBankarbeitstag(time.Date(jahr, time.Month(mo), tag, 0, 0, 0, 0, time.UTC))
-			if d.Before(heute) {
-				continue
+			if d.Format("2006-01-02") <= heute.Format("2006-01-02") {
+				continue // tagesgenau: heute und früher sind schon gelaufen
 			}
 			termine = append(termine, d.Format("02.01.2006"))
 		}
