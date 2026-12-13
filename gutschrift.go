@@ -258,7 +258,8 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 	pdf.SetXY(leftX, y)
 	pdf.MultiCell(rightX-leftX, 4.9, hinweis, "", "L", false)
 	y = pdf.GetY() + 6
-	feld(leftX, rightX-leftX, s.Brieftexte.text("unterschrift", nil), "", 10, "L")
+	pdf.SetXY(leftX, y)
+	pdf.CellFormat(rightX-leftX, rowH, passendKlein(pdf, s.Brieftexte.text("unterschrift", nil), rightX-leftX, 10, 7), "", 0, "L", false, 0, "")
 	y += rowH + 3
 	feld(leftX, rightX-leftX, "Dieses Schreiben wird maschinell erstellt und ist ohne Unterschrift gültig.", "", 8, "L")
 	if y > 285 {

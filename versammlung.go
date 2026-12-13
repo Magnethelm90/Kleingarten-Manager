@@ -210,7 +210,7 @@ func buildAnwesenheit(s Settings, t Termin, l []anwesenheitZeile, stunden bool) 
 		pdf.CellFormat(rightX-leftX, 6, passendKleinStil(pdf, "B", t.Titel, rightX-leftX, 11, 8), "", 0, "L", false, 0, "")
 		pdf.SetFont("lib", "", 10)
 		pdf.SetXY(leftX, 29)
-		pdf.CellFormat(rightX-leftX, 5, strings.Join(nonEmpty(terminWann(t), t.Ort), " · "), "", 0, "L", false, 0, "")
+		pdf.CellFormat(rightX-leftX, 5, passendKlein(pdf, strings.Join(nonEmpty(terminWann(t), t.Ort), " · "), rightX-leftX, 10, 7), "", 0, "L", false, 0, "")
 		y = 38
 		pdf.SetFillColor(fr, fg, fb)
 		pdf.SetDrawColor(120, 120, 120)

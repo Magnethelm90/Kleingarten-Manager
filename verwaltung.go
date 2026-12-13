@@ -543,7 +543,7 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 			platz(6)
 			pdf.SetFont("lib", "", 10)
 			pdf.SetXY(leftX, y)
-			pdf.CellFormat(rightX-leftX-105, 6, z.Posten, "", 0, "L", false, 0, "")
+			pdf.CellFormat(rightX-leftX-105, 6, passendKlein(pdf, z.Posten, rightX-leftX-107, 10, 7), "", 0, "L", false, 0, "")
 			pdf.CellFormat(35, 6, soll, "", 0, "R", false, 0, "")
 			pdf.CellFormat(35, 6, fmtEUR(z.Ist), "", 0, "R", false, 0, "")
 			pdf.CellFormat(35, 6, abw, "", 0, "R", false, 0, "")

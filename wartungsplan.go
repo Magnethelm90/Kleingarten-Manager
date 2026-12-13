@@ -60,7 +60,7 @@ func (a *App) handleWartungsaufgabeSpeichern(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	in.Titel, in.Ort = trim(in.Titel, 120), trim(in.Ort, 120)
-	if in.Titel == "" || len(in.Titel) > 120 || len(in.Ort) > 120 {
+	if in.Titel == "" { // trim kürzt auf 120 Zeichen; len() zählte Bytes und lehnte Umlaute ab
 		writeErr(w, bad("Bitte einen Namen für die Arbeit eingeben (höchstens 120 Zeichen)."))
 		return
 	}

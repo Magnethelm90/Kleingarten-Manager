@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // langerText liefert n Zeichen Fließtext aus normalen Wörtern (ohne Zeilenumbruch).
@@ -56,12 +57,20 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 	var mu sync.Mutex
 	var funde []string
 	aktuell := ""
+	// alle PDFs für die wortgenaue Prüfung sammeln (gleiche Dateien nur einmal)
+	type gesammelt struct{ route, titel string }
+	alle := map[string]gesammelt{}
 	pdfPruefer = func(raw []byte) {
-		if f := textAusserhalb(raw); len(f) > 0 {
-			titel := ""
-			if m := titelMuster.FindSubmatch(raw); m != nil {
-				titel = string(m[1])
+		titel := pdfTitel(raw)
+		mu.Lock()
+		if pdftotextDa() {
+			if _, schon := alle[string(raw)]; !schon {
+				alle[string(raw)] = gesammelt{aktuell, titel}
 			}
+		}
+		mu.Unlock()
+		if f := textAusserhalb(raw); len(f) > 0 {
+			titel := pdfTitel(raw)
 			mu.Lock()
 			funde = append(funde, fmt.Sprintf("%s (%s): %d Zeilen außerhalb, z. B. %s", aktuell, titel, len(f), f[0]))
 			mu.Unlock()
@@ -137,6 +146,24 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 			"strasse": langerText(100), "plzOrt": langerText(100), "gartengroesse": 300, "wasserzaehlerNr": langerText(40), "stromzaehlerNr": langerText(40),
 			"email": fmt.Sprintf("p%d@example.org", i), "telefon": langerText(40)})
 	}
+
+	// weitere Bereiche mit langen Texten (Kasse, Spenden, Inventar, Ämter, Verträge, Kündigungen …)
+	tag := func(md string) string { return fmt.Sprintf("%d-%s", jahr, md) }
+	for i := 0; i < 3; i++ {
+		muss("POST", "/api/admin/ausgaben", map[string]any{"datum": tag("03-15"), "beschreibung": langerText(300), "kategorie": langerText(80), "betrag": 123456.78})
+		muss("POST", "/api/admin/barkasse", map[string]any{"datum": tag("03-16"), "text": langerText(300), "kategorie": langerText(80), "betrag": 99.5})
+		muss("POST", "/api/admin/spenden", map[string]any{"datum": tag("04-01"), "jahr": jahr, "betrag": 1234.5, "name": langerText(100), "strasse": langerText(100), "plzOrt": langerText(100), "notiz": langerText(300)})
+		muss("POST", "/api/admin/geraete", map[string]any{"name": langerText(120), "inventarnr": langerText(40), "standort": langerText(120), "angeschafft": tag("01-10"), "wert": 999.99, "notiz": langerText(300), "wartungMonate": 6, "letzteWartung": tag("01-10")})
+		muss("POST", "/api/admin/schluessel", map[string]any{"nummer": fmt.Sprintf("S-%d-%s", i, langerText(30)), "art": "Tor", "bezeichnung": langerText(120), "pfand": 20, "notiz": langerText(300)})
+		muss("POST", "/api/admin/aemter", map[string]any{"amt": langerText(80), "name": langerText(100), "seit": tag("01-01"), "notiz": langerText(300)})
+		muss("POST", "/api/admin/bauten", map[string]any{"gartennr": gartennr, "art": "Laube", "flaeche": 24, "baujahr": 1990, "notiz": langerText(300)})
+		muss("POST", "/api/admin/vertraege", map[string]any{"art": "Versicherung", "bezeichnung": langerText(120), "partner": langerText(120), "nummer": langerText(60), "beginn": tag("01-01"), "fristMonate": 3, "verlaengert": 12, "kosten": 1234.56, "turnus": "jährlich", "notiz": langerText(300)})
+		muss("POST", "/api/admin/wartungsplan", map[string]any{"titel": langerText(120), "ort": langerText(120), "monate": 6, "faellig": tag("02-01")})
+	}
+	muss("PUT", "/api/admin/spenden/gemeinnuetzigkeit", map[string]any{"anschrift": strings.Repeat(langerText(80)+"\n", 4), "zweck": langerText(200),
+		"finanzamt": langerText(80), "steuernummer": langerText(30), "bescheid": "freistellung", "veranlagung": langerText(30),
+		"bescheidDatum": time.Now().AddDate(0, 0, -30).Format("2006-01-02")})
+	muss("POST", "/api/admin/kuendigungen", map[string]any{"paechterId": pid, "eingang": tag("02-01"), "zum": tag("11-30"), "von": "paechter", "grund": langerText(300), "notiz": langerText(300)})
 
 	// Pächterwechsel mit langen Bemerkungen (Übergabeprotokoll), vor dem Ausstellen der Rechnungen
 	app.st.mu.Lock()
@@ -289,6 +316,38 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 	if geprueft < 40 {
 		t.Errorf("nur %d PDFs erzeugt – erreicht der Test die Routen noch?", geprueft)
 	}
+	// wortgenau: Text im Rand oder übereinander (parallel, pdftotext braucht je Datei etwas Zeit)
+	type auftrag struct {
+		raw []byte
+		g   gesammelt
+	}
+	auftraege := make(chan auftrag)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for a := range auftraege {
+				f, err := pdfWortFehler(a.raw)
+				if err != nil {
+					f = []string{"pdftotext: " + err.Error()}
+				}
+				if len(f) > 0 {
+					mu.Lock()
+					funde = append(funde, fmt.Sprintf("%s (%s): %d Funde, z. B. %s", a.g.route, a.g.titel, len(f), f[0]))
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+	for raw, g := range alle {
+		auftraege <- auftrag{[]byte(raw), g}
+	}
+	close(auftraege)
+	wg.Wait()
+	if !pdftotextDa() {
+		t.Log("pdftotext fehlt: nur die einfache Prüfung auf Text unterhalb der Seite")
+	}
 	sort.Strings(funde)
 	for _, f := range funde {
 		t.Error(f)
@@ -314,4 +373,21 @@ func TestUebergabeprotokollLangeTexte(t *testing.T) {
 			t.Errorf("%d Mängel: Text außerhalb der Seite: %v", anzahl, aus)
 		}
 	}
+}
+
+// pdfTitel liest den Titel aus den Metadaten (fpdf schreibt ihn als UTF-16 mit BOM).
+func pdfTitel(raw []byte) string {
+	m := titelMuster.FindSubmatch(raw)
+	if m == nil {
+		return ""
+	}
+	b := m[1]
+	if len(b) < 2 || b[0] != 0xFE || b[1] != 0xFF {
+		return string(b)
+	}
+	var r []rune
+	for i := 2; i+1 < len(b); i += 2 {
+		r = append(r, rune(b[i])<<8|rune(b[i+1]))
+	}
+	return string(r)
 }

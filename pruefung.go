@@ -372,6 +372,11 @@ func (a *App) pruefberichtPDF(r *http.Request) ([]byte, string, error) {
 		erg += " Die Kassenprüfer empfehlen der Mitgliederversammlung, den Vorstand für das Geschäftsjahr " + fmt.Sprint(jahr) + " zu entlasten."
 	}
 	y = mappeText(pdf, y, erg, 10)
+	if y+20 > 280 { // Unterschriften nicht über den Seitenrand oder die Fußzeile
+		mappeFuss(pdf, s, s.VereinName+" · "+titel)
+		pdf.AddPage()
+		y = 20
+	}
 	y = max(y+14, 240.0)
 	namen := pruefNamen(p.Pruefer)
 	if len(namen) == 0 {
@@ -383,7 +388,7 @@ func (a *App) pruefberichtPDF(r *http.Request) ([]byte, string, error) {
 		pdf.Line(x0, y, x0+breite-8, y)
 		pdf.SetFont("lib", "", 8.5)
 		pdf.SetXY(x0, y+1)
-		pdf.CellFormat(breite-8, 4.5, "Ort, Datum, Unterschrift – "+n, "", 0, "L", false, 0, "")
+		pdf.CellFormat(breite-8, 4.5, passendKlein(pdf, "Ort, Datum, Unterschrift – "+n, breite-8, 8.5, 6), "", 0, "L", false, 0, "")
 	}
 	mappeFuss(pdf, s, s.VereinName+" · "+titel)
 	out, err := pdfBytes(pdf)

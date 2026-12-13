@@ -435,9 +435,7 @@ func buildWertermittlung(s Settings, x Wertermittlung) ([]byte, error) {
 	if x.Wertermittler != "" {
 		info += " · Wertermittlung durch " + x.Wertermittler
 	}
-	pdf.SetXY(leftX, y)
-	pdf.CellFormat(rightX-leftX, 6, info, "", 0, "L", false, 0, "")
-	y += 11
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 6, "", 10, info, 270, func() float64 { kopf(); return y }) + 5
 
 	for _, kat := range wertKategorien {
 		var ps []WertPosition

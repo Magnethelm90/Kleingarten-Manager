@@ -13,6 +13,7 @@ import (
 
 // ablesezeile ist eine Zeile des Ablesebogens: ein Garten mit seinen Zählern und den Vorjahresständen.
 type ablesezeile struct {
+	ID          string // Pächter-ID
 	Gartennr    string
 	Mitgliedsnr string
 	Name        string
@@ -37,7 +38,7 @@ func (s *Store) ablesezeilenLocked(year int) ([]ablesezeile, Settings, bool) {
 		}
 		a := v.Ablesungen[p.ID]
 		rows = append(rows, ablesezeile{
-			Gartennr: p.Gartennr, Mitgliedsnr: p.Mitgliedsnr, Name: p.Name,
+			ID: p.ID, Gartennr: p.Gartennr, Mitgliedsnr: p.Mitgliedsnr, Name: p.Name,
 			WasserNr: p.WasserzaehlerNr, StromNr: p.StromzaehlerNr, WasserVJ: a.WasserVJ, StromVJ: a.StromVJ, OhneStrom: p.OhneStrom,
 		})
 	}

@@ -575,13 +575,15 @@ func (a *App) maengelschreibenPDF(r *http.Request) ([]byte, string, error) {
 }
 
 // grussUnterschrift setzt Grußformel und Unterschrift (eigene Brieftexte) ab Höhe y.
+// Lange eigene Texte brechen um; reicht der Platz nicht, beginnt eine neue Seite.
 func grussUnterschrift(pdf *fpdf.Fpdf, s Settings, y float64) {
-	if y+12 > 280 { // langer Brieftext: Gruß nicht über den Seitenrand schreiben
+	gruss, unterschrift := s.Brieftexte.text("gruss", nil), s.Brieftexte.text("unterschrift", nil)
+	pdf.SetFont("lib", "", 10)
+	zeilen := len(pdf.SplitText(gruss, rightX-leftX)) + len(pdf.SplitText(unterschrift, rightX-leftX))
+	if y+float64(zeilen)*6 > 280 { // nicht über den Seitenrand schreiben
 		pdf.AddPage()
 		y = 20
 	}
-	pdf.SetXY(leftX, y)
-	pdf.CellFormat(rightX-leftX, 6, s.Brieftexte.text("gruss", nil), "", 0, "L", false, 0, "")
-	pdf.SetXY(leftX, y+6)
-	pdf.CellFormat(rightX-leftX, 6, s.Brieftexte.text("unterschrift", nil), "", 0, "L", false, 0, "")
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 6, "", 10, gruss, 280, neueSeiteOben(pdf))
+	fliesstext(pdf, y, leftX, rightX-leftX, 6, "", 10, unterschrift, 280, neueSeiteOben(pdf))
 }

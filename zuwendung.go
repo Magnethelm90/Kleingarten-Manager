@@ -40,7 +40,7 @@ func buildZuwendungsbestaetigung(s Settings, g Gemeinnuetzigkeit, l []Spende, he
 			}
 			pdf.SetFont("lib", stil, 10)
 			pdf.SetXY(leftX+2, yy)
-			pdf.CellFormat(breite-4, 5, z, "", 0, "L", false, 0, "")
+			pdf.CellFormat(breite-4, 5, passendKleinStil(pdf, stil, z, breite-4, 10, 7), "", 0, "L", false, 0, "")
 			yy += 5
 		}
 		y += h + 4
@@ -165,7 +165,7 @@ func buildZuwendungsbestaetigung(s Settings, g Gemeinnuetzigkeit, l []Spende, he
 		y += 7
 		pdf.SetFont("lib", "", 9.5)
 		pdf.SetXY(leftX, y)
-		pdf.CellFormat(breite, 5, fmt.Sprintf("%s, %s, %s", x0.Name, x0.Strasse, x0.PLZOrt), "", 0, "L", false, 0, "")
+		pdf.CellFormat(breite, 5, passendKlein(pdf, strings.Join(nonEmpty(x0.Name, x0.Strasse, x0.PLZOrt), ", "), breite, 9.5, 6.5), "", 0, "L", false, 0, "")
 		y += 9
 		cols := []struct {
 			t string

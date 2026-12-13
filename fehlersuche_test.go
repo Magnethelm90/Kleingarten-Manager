@@ -644,3 +644,17 @@ func TestEinsatzAusPapierkorbOhneDoppelteStunden(t *testing.T) {
 		t.Errorf("Stunden nach Löschen, Wiederherstellen und erneutem Speichern: %g, erwartet 4", wert)
 	}
 }
+
+// Der Wartungsplan zählte nach dem Kürzen auf 120 Zeichen die Bytes: Titel mit Umlauten wurden abgelehnt.
+func TestWartungsplanTitelMitUmlauten(t *testing.T) {
+	_, h := newTestApp(t)
+	titel := strings.Repeat("Hecke schneiden, Wege säubern, Zäune prüfen ", 4)
+	rec := do(h, "POST", "/api/admin/wartungsplan", map[string]any{"titel": titel, "ort": strings.Repeat("Gemeinschaftsfläche Süd ", 6), "monate": 6})
+	if rec.Code != 200 {
+		t.Fatalf("abgelehnt: %d %s", rec.Code, rec.Body)
+	}
+	w := decode[Wartungsaufgabe](t, rec)
+	if n := len([]rune(w.Titel)); n != 120 {
+		t.Fatalf("Titel hat %d Zeichen statt 120", n)
+	}
+}

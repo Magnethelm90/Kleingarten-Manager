@@ -21,13 +21,9 @@ func (a *App) zaehlerzettelPDF(r *http.Request) ([]byte, string, error) {
 	rows, s, ok := a.st.ablesezeilenLocked(year)
 	v, _ := a.st.viewLocked(year)
 	if ok && nurOffen {
-		ids := map[string]string{} // Mitgliedsnr → Pächter-ID
-		for _, p := range v.Paechter {
-			ids[p.Mitgliedsnr] = p.ID
-		}
 		offen := rows[:0:0]
 		for _, z := range rows {
-			ab := v.Ablesungen[ids[z.Mitgliedsnr]]
+			ab := v.Ablesungen[z.ID]
 			if ab.WasserAkt == nil || (!z.OhneStrom && ab.StromAkt == nil) {
 				offen = append(offen, z)
 			}
@@ -91,11 +87,11 @@ func buildZaehlerzettel(s Settings, year int, frist string, rows []ablesezeile) 
 		pdf.SetTextColor(0, 0, 0)
 		pdf.SetFont("lib", "", 9)
 		pdf.SetXY(links+breite*0.62, y)
-		pdf.CellFormat(breite*0.38, 7, s.VereinName, "", 0, "R", false, 0, "")
+		pdf.CellFormat(breite*0.38, 7, passendKlein(pdf, s.VereinName, breite*0.38, 9, 6.5), "", 0, "R", false, 0, "")
 		y += 8
 		pdf.SetFont("lib", "", 10.5)
 		pdf.SetXY(links, y)
-		pdf.CellFormat(breite, 6, z.Name+"  ·  Mitgliedsnr. "+leer(z.Mitgliedsnr), "", 0, "L", false, 0, "")
+		pdf.CellFormat(breite, 6, passendKlein(pdf, z.Name+"  ·  Mitgliedsnr. "+leer(z.Mitgliedsnr), breite, 10.5, 7), "", 0, "L", false, 0, "")
 		y += 10
 
 		// Tabelle: Zähler | Zähler-Nr. | Stand im Vorjahr | neuer Stand
