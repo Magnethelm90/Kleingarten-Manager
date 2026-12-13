@@ -398,3 +398,40 @@ func TestHandyAblesungOhneStrom(t *testing.T) {
 		t.Error("Merkmal ohneStrom fehlt in der Handy-Datei")
 	}
 }
+
+// Endgültiges Löschen: Auch in Übergabeprotokollen verschwindet die ID der Person, sonst ließe sich das Protokoll
+// über die aufbewahrten Rechnungen wieder zuordnen (wie bei der Garten-Historie).
+func TestLoeschenEntferntIDausUebergabe(t *testing.T) {
+	d := &Data{Paechter: []Paechter{{ID: "p1", Name: "Erika Muster", Mitgliedsnr: "7"}},
+		Uebergaben: []Uebergabe{{ID: "u1", AltID: "p1", AltName: "Erika Muster", NeuID: "p2", NeuName: "Hans"}}}
+	if !d.entfernePerson("p1") {
+		t.Fatal("nichts geändert")
+	}
+	u := d.Uebergaben[0]
+	if u.AltID != "" || u.AltName != geloeschtText || u.NeuID != "p2" || u.NeuName != "Hans" {
+		t.Errorf("Übergabe nach dem Löschen: %+v", u)
+	}
+	if d.entfernePerson("p1") {
+		t.Error("zweites Löschen meldet erneut eine Änderung")
+	}
+}
+
+// Beispieldaten überschreiben keine schon eingetragenen Einstellungen (beim Entfernen kämen sonst nur Standardwerte zurück).
+func TestBeispieldatenNichtUeberEigeneEinstellungen(t *testing.T) {
+	app, h := newTestApp(t)
+	app.st.mu.Lock()
+	s := app.st.d.Settings
+	app.st.mu.Unlock()
+	s.VereinName, s.IBAN = "KGV Eigene Angaben e. V.", ""
+	if rec := do(h, "PUT", "/api/admin/settings", s); rec.Code != 200 {
+		t.Fatalf("Einstellungen: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "POST", "/api/admin/beispieldaten", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("Beispieldaten trotz eigener Einstellungen geladen: %d", rec.Code)
+	}
+	app.st.mu.Lock()
+	defer app.st.mu.Unlock()
+	if app.st.d.Settings.VereinName != "KGV Eigene Angaben e. V." || app.st.d.Demo {
+		t.Errorf("Einstellungen überschrieben: %q", app.st.d.Settings.VereinName)
+	}
+}

@@ -179,12 +179,14 @@ func (d *Data) entfernePerson(id string) bool {
 	}
 	d.Maengel = maengel
 	for i := range d.Uebergaben {
+		// auch die ID (wie bei der Garten-Historie): über sie ließe sich das Protokoll mit den aufbewahrten
+		// Rechnungen wieder der Person zuordnen
 		u := &d.Uebergaben[i]
-		if u.AltID == id && u.AltName != geloeschtText {
-			u.AltName, u.AltMitgliedsnr, u.AltAnschrift, changed = geloeschtText, "", "", true
+		if u.AltID == id {
+			u.AltID, u.AltName, u.AltMitgliedsnr, u.AltAnschrift, changed = "", geloeschtText, "", "", true
 		}
-		if u.NeuID == id && u.NeuName != geloeschtText {
-			u.NeuName, u.NeuMitgliedsnr, u.NeuAnschrift, changed = geloeschtText, "", "", true
+		if u.NeuID == id {
+			u.NeuID, u.NeuName, u.NeuMitgliedsnr, u.NeuAnschrift, changed = "", geloeschtText, "", "", true
 		}
 	}
 	if name != "" && d.schwaerzeProtokoll(nr, name) {

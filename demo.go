@@ -354,6 +354,16 @@ func (s *Store) entferneBeispieldaten() {
 	s.d.Settings.ZweiteSicherung = alt.Settings.ZweiteSicherung
 	s.audit("Beispieldaten entfernt")
 	s.leereDruckOrdner()
+	s.fotosAufraeumenLocked() // Mängelfotos aus der Probierzeit (kein Mangel verweist mehr auf sie)
+}
+
+// eigeneEinstellungen: Wurden schon Vereinsangaben oder Preise eingetragen? Dann dürfen keine Beispieldaten
+// geladen werden – sie überschreiben die Einstellungen, und beim Entfernen kämen nur die Standardwerte zurück.
+// Abrechnungsjahr, Rechnungsdaten und der zweite Sicherungsordner zählen nicht (bleiben bzw. ändern sich von selbst).
+func eigeneEinstellungen(s Settings) bool {
+	d := defaultSettings()
+	s.Jahr, s.Rechnungsdatum, s.Zahlungsziel, s.ZweiteSicherung = d.Jahr, d.Rechnungsdatum, d.Zahlungsziel, d.ZweiteSicherung
+	return s != d
 }
 
 // entferneDatei löscht eine gewöhnliche Datei, deren gespeicherter relativer Pfad im Unterordner
@@ -375,8 +385,8 @@ func (s *Store) entferneDatei(ordner, rel string) {
 func (a *App) handleDemoLaden(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
-	if !a.st.datenbestandLeer() {
-		writeErr(w, bad("Beispieldaten lassen sich nur laden, solange noch keine eigenen Daten eingegeben sind"))
+	if !a.st.datenbestandLeer() || a.st.d.EinrichtungFertig || eigeneEinstellungen(a.st.d.Settings) {
+		writeErr(w, bad("Beispieldaten lassen sich nur laden, solange noch keine eigenen Daten oder Einstellungen eingegeben sind"))
 		return
 	}
 	a.st.ladeBeispieldaten()
