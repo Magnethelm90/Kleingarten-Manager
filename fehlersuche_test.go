@@ -612,3 +612,35 @@ func TestWiederherstellenBehaeltPasswoerter(t *testing.T) {
 		t.Errorf("nach dem Zurückspielen: Admin %q, Prüfer %q, Schutz %v", app.st.d.Admin.Hash, app.st.d.PruefAuth.Hash, app.st.d.AllesGeschuetzt)
 	}
 }
+
+// Arbeitseinsatz löschen und aus dem Papierkorb zurückholen: Die Eintragungen kommen mit, erneutes Speichern
+// zählt die Stunden nicht doppelt.
+func TestEinsatzAusPapierkorbOhneDoppelteStunden(t *testing.T) {
+	app, h := newTestApp(t)
+	p := decode[Paechter](t, do(h, "POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "1", "name": "Erika", "gartennr": "1", "gartengroesse": 300}))
+	app.st.mu.Lock()
+	jahr := app.st.d.Settings.Jahr
+	app.st.d.Termine = []Termin{{ID: "t1", Datum: fmt.Sprintf("%d-05-01", jahr), Titel: "Einsatz", Art: "Arbeitseinsatz"}}
+	app.st.mu.Unlock()
+	speichern := func() {
+		if rec := do(h, "PUT", "/api/admin/termine/t1/stunden", map[string]any{"jahr": jahr, "eintraege": []map[string]any{{"paechterId": p.ID, "stunden": 4}}}); rec.Code != 200 {
+			t.Fatalf("Einsatz: %d %s", rec.Code, rec.Body)
+		}
+	}
+	speichern()
+	weg := decode[map[string]any](t, do(h, "DELETE", "/api/admin/termine/t1", nil))
+	pk, _ := weg["papierkorbId"].(string)
+	if rec := do(h, "POST", "/api/admin/papierkorb/"+pk+"/wiederherstellen", nil); rec.Code != 200 {
+		t.Fatalf("wiederherstellen: %d %s", rec.Code, rec.Body)
+	}
+	speichern()
+	app.st.mu.Lock()
+	defer app.st.mu.Unlock()
+	if s := app.st.d.Jahre[yearKey(jahr)].Ablesungen[p.ID].Stunden; s == nil || *s != 4 {
+		wert := -1.0
+		if s != nil {
+			wert = *s
+		}
+		t.Errorf("Stunden nach Löschen, Wiederherstellen und erneutem Speichern: %g, erwartet 4", wert)
+	}
+}

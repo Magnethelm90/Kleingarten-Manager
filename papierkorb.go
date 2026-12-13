@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 )
@@ -94,12 +95,24 @@ func (s *Store) papierkorbDateienEntfernenLocked(weg []PapierkorbEintrag) {
 // papierkorbPersonEntfernen löscht Abbilder, die an der Person hängen (Datenschutz).
 func (d *Data) papierkorbPersonEntfernen(id string) bool {
 	var neu []PapierkorbEintrag
+	changed := false
 	for _, e := range d.Papierkorb {
-		if e.PaechterID == "" || e.PaechterID != id {
-			neu = append(neu, e)
+		if e.PaechterID != "" && e.PaechterID == id {
+			changed = true
+			continue
 		}
+		if e.Art == "termin" { // Eintragungen der Person bei einem gelöschten Arbeitseinsatz
+			var t terminImPapierkorb
+			if json.Unmarshal(e.Daten, &t) == nil && slices.ContainsFunc(t.Einsatz, func(x EinsatzStunden) bool { return x.PaechterID == id }) {
+				t.Einsatz = slices.DeleteFunc(t.Einsatz, func(x EinsatzStunden) bool { return x.PaechterID == id })
+				if raw, err := json.Marshal(t); err == nil {
+					e.Daten, changed = raw, true
+				}
+			}
+		}
+		neu = append(neu, e)
 	}
-	if len(neu) == len(d.Papierkorb) {
+	if !changed {
 		return false
 	}
 	d.Papierkorb = neu
@@ -146,10 +159,19 @@ func (a *App) handlePapierkorbWiederherstellen(w http.ResponseWriter, r *http.Re
 				d.Maengel = append(d.Maengel, m)
 			}
 		case "termin":
-			var t Termin
+			var t terminImPapierkorb
 			if err = json.Unmarshal(e.Daten, &t); err == nil {
-				d.Termine = append(d.Termine, t)
+				d.Termine = append(d.Termine, t.Termin)
 				sortiereTermine(d.Termine)
+				da := map[string]bool{}
+				for _, x := range d.Einsatzstunden {
+					da[x.TerminID+"|"+x.PaechterID] = true
+				}
+				for _, x := range t.Einsatz { // die Stunden selbst sind nie zurückgenommen worden
+					if !da[x.TerminID+"|"+x.PaechterID] {
+						d.Einsatzstunden = append(d.Einsatzstunden, x)
+					}
+				}
 			}
 		case "beschluss":
 			var b Beschluss
