@@ -119,12 +119,12 @@ func (s *Store) ladeBeispieldaten() {
 	}
 	// Warteliste: drei Interessenten, einer schon lange nicht mehr nachgefragt
 	s.d.Warteliste = []Bewerber{
-		{ID: newID(), Seit: heute.AddDate(-2, -3, 0).Format("2006-01-02"), Anrede: "Herr", Name: "Lukas Morgenroth", Strasse: "Feldweg 8", PLZOrt: set.Ort,
+		{ID: newID(), Seit: monateDazu(heute, -27).Format("2006-01-02"), Anrede: "Herr", Name: "Lukas Morgenroth", Strasse: "Feldweg 8", PLZOrt: set.Ort,
 			Telefon: "0123 456789", Wunsch: "gern mit Laube"},
-		{ID: newID(), Seit: heute.AddDate(-1, -1, 0).Format("2006-01-02"), Anrede: "Familie", Name: "Kaya", Strasse: "Wiesenstraße 15", PLZOrt: set.Ort,
+		{ID: newID(), Seit: monateDazu(heute, -13).Format("2006-01-02"), Anrede: "Familie", Name: "Kaya", Strasse: "Wiesenstraße 15", PLZOrt: set.Ort,
 			Email: "familie.kaya@example.org", Wunsch: "großer Garten für Kinder",
 			BesichtigungAm: heute.AddDate(0, 0, 4).Format("2006-01-02"), BesichtigungUm: "17:30", BesichtigungGarten: "11"},
-		{ID: newID(), Seit: heute.AddDate(0, -2, 0).Format("2006-01-02"), Anrede: "Frau", Name: "Emma Regen", Strasse: "Lindenweg 20", PLZOrt: set.Ort,
+		{ID: newID(), Seit: monateDazu(heute, -2).Format("2006-01-02"), Anrede: "Frau", Name: "Emma Regen", Strasse: "Lindenweg 20", PLZOrt: set.Ort,
 			Email: "emma.regen@example.org"},
 	}
 	// Jahresplaner: typische Vereinstermine im laufenden Jahr
@@ -172,7 +172,7 @@ func (s *Store) ladeBeispieldaten() {
 	}
 	// Spenden und erfundene Angaben zur Gemeinnützigkeit, damit sich die Zuwendungsbestätigung ausprobieren lässt
 	s.d.Gemeinnuetzigkeit = Gemeinnuetzigkeit{Anschrift: "Am Vereinsheim 1\n" + set.Ort, Zweck: "der Kleingärtnerei", Finanzamt: "Musterstadt",
-		Steuernummer: "000/000/00000", Bescheid: "freistellung", BescheidDatum: heute.AddDate(-1, -2, 0).Format("2006-01-02"),
+		Steuernummer: "000/000/00000", Bescheid: "freistellung", BescheidDatum: monateDazu(heute, -14).Format("2006-01-02"),
 		Veranlagung: fmt.Sprintf("%d–%d", heute.Year()-4, heute.Year()-2)}
 	if p, ok := s.aktiverPaechterLocked("2"); ok {
 		s.d.Spenden = append(s.d.Spenden, Spende{ID: newID(), Datum: fmt.Sprintf("%d-05-10", jahr), Jahr: jahr, Betrag: 50, PaechterID: p.ID, Name: p.Name, Strasse: p.Strasse, PLZOrt: p.PLZOrt})
@@ -252,11 +252,11 @@ func (s *Store) ladeBeispieldaten() {
 		}}}
 	s.d.Vertraege = []Vertrag{
 		{ID: newID(), Art: "Versicherung", Bezeichnung: "Vereinshaftpflicht", Partner: "Musterversicherung AG", Nummer: "VH-123456", Beginn: "2019-01-01", Ende: fmt.Sprintf("%d-12-31", jahr), FristMonate: 3, Verlaengert: 12, Kosten: 186.4, Turnus: "jährlich"},
-		{ID: newID(), Art: "Strom", Bezeichnung: "Stromliefervertrag Anlage", Partner: "Stadtwerke Musterstadt", Beginn: vorTagen(-640), Ende: heute.AddDate(0, 3, 20).Format("2006-01-02"), FristMonate: 3, Verlaengert: 12, Kosten: 38, Turnus: "monatlich"},
+		{ID: newID(), Art: "Strom", Bezeichnung: "Stromliefervertrag Anlage", Partner: "Stadtwerke Musterstadt", Beginn: vorTagen(-640), Ende: monateDazu(heute, 3).AddDate(0, 0, 20).Format("2006-01-02"), FristMonate: 3, Verlaengert: 12, Kosten: 38, Turnus: "monatlich"},
 		{ID: newID(), Art: "Pacht (Zwischenpacht)", Bezeichnung: "Zwischenpachtvertrag mit dem Verband", Partner: "Verband der Gartenfreunde", Beginn: "1998-04-01"},
 	}
 	s.d.Aemter = []Amt{
-		{ID: newID(), Amt: "Vorsitz", Name: "Helga Sommer", Seit: fmt.Sprintf("%d-03-14", jahr-2), Bis: heute.AddDate(0, 3, 0).Format("2006-01-02")},
+		{ID: newID(), Amt: "Vorsitz", Name: "Helga Sommer", Seit: fmt.Sprintf("%d-03-14", jahr-2), Bis: monateDazu(heute, 3).Format("2006-01-02")},
 		{ID: newID(), Amt: "Kassenwart/in", Name: "Jens Köhler", Seit: fmt.Sprintf("%d-03-14", jahr-6), Bis: fmt.Sprintf("%d-03-14", jahr-2), Ehemalig: true},
 		{ID: newID(), Amt: "Kassenwart/in", Name: "Petra Lindner", Seit: fmt.Sprintf("%d-03-14", jahr-2), Bis: fmt.Sprintf("%d-03-14", jahr+2),
 			Checkliste: map[string]string{"protokoll": fmt.Sprintf("%d-03-14", jahr-2), "bank": fmt.Sprintf("%d-03-20", jahr-2), "schluessel": fmt.Sprintf("%d-03-14", jahr-2), "zugaenge": fmt.Sprintf("%d-03-14", jahr-2), "unterlagen": fmt.Sprintf("%d-04-02", jahr-2), "verband": fmt.Sprintf("%d-04-02", jahr-2), "register": fmt.Sprintf("%d-05-10", jahr-2)}},

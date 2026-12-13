@@ -61,6 +61,18 @@ Bei jedem Push auf `main` und bei jedem Pull Request prüft GitHub Actions:
 Lokal reicht meist `go vet ./... && go test ./...`. Für die Eingabeprüfung gibt es zusätzlich Fuzz-Tests, z. B.
 `go test -run '^$' -fuzz FuzzTerminKalenderUndAushang -fuzztime 30s`.
 
+Weitere Prüfhelfer:
+
+- `fallen_test.go` liest den eigenen Quelltext und läuft bei jedem `go test` mit. Er meldet Zugriffe auf die
+  Vereinsdaten ohne Datensperre (HTTP-Handler und Goroutinen), Verklemmungen (Sperre doppelt genommen), Warten oder
+  Passwort-Hashing unter der Sperre, Monats- und Jahresrechnung ohne `monateDazu`, ausgeschnittene Textfelder ohne
+  Längenprüfung, PDF-Ausgabe ohne `pdfBytes` und Download-Köpfe ohne `dateiKopf`.
+- Zufallstest aller Routen mit Extremwerten (1e300, größte Ganzzahl …):
+  `KM_FUZZ=1 KM_FUZZ_N=60 KM_FUZZ_SEED=1 go test -run TestApiZufall` (aus dem Projektordner).
+- Oberfläche im Browser (Playwright mit Chromium): `node scripts/oberflaeche-pruefen.cjs` öffnet alle Seiten,
+  Reiter und Filter mit Beispieldaten bei 1366 px und 390 px und meldet »null«/»NaN« im Text, JavaScript- und
+  Serverfehler sowie zu breite Seiten; `--leer` prüft einen leeren Verein, `--bild ORDNER` speichert Bildschirmfotos.
+
 ## Online-Demo
 
 Unter [magnethelm90.github.io/Kleingarten-Manager/demo/](https://magnethelm90.github.io/Kleingarten-Manager/demo/)

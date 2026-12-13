@@ -51,7 +51,7 @@ func (b Bewerber) zuletztBestaetigt() string {
 
 func (b Bewerber) nachfragen(heute time.Time) bool {
 	t, err := parseDate(b.zuletztBestaetigt())
-	return err == nil && !t.AddDate(wartelisteNachfragenJahre, 0, 0).After(heute)
+	return err == nil && !monateDazu(t, 12*wartelisteNachfragenJahre).After(heute)
 }
 
 func cleanBewerber(b Bewerber) (Bewerber, error) {

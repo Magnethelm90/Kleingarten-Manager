@@ -11,7 +11,8 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Go (Version siehe `go.mod`), `net/http`, JSON-Store; Oberfläche in Vanilla-JS unter `web/`, per `//go:embed web` eingebettet.
 - Tests: `go vet ./... && go test ./...` (~35 s). Starten: `go run . -data <ordner> -no-browser -port 8080` (Datenordner immer frisch mit `mktemp -d`).
 - Vor größeren Pushes zusätzlich: `staticcheck -checks "all,-ST1005,-ST1000,-ST1003,-ST1021" ./...` (deutsche Fehlertexte sind gewollt), `deadcode .` (`externalURLAllowed` nur unter Build-Tag genutzt), `govulncheck ./...`, `go test -race ./...` (~4 min), ESLint 9 (`@eslint/js` recommended + `globals.browser`) über die zusammengehängten `web/*.js`, Zufallstest `KM_FUZZ=1 KM_FUZZ_N=60 KM_FUZZ_SEED=n go test -run TestApiZufall`.
-- UI mit Playwright (Chromium vorinstalliert): alle Seiten bei 1366 px und 390 px, auch auf »null«/»NaN« im Text prüfen. Nur der Lageplan darf am Handy breiter sein.
+- UI mit Playwright (Chromium vorinstalliert): `node scripts/oberflaeche-pruefen.cjs` (und `--leer`) prüft alle Seiten, Reiter und Filter bei 1366 px und 390 px auf »null«/»NaN«, JS-/Serverfehler und Breite. Nur der Lageplan darf am Handy breiter sein.
+- `fallen_test.go` prüft die Fallen unten statisch (Sperre, `monateDazu`, Textausschnitte, `pdfBytes`, `dateiKopf`). Schlägt er an: Code umstellen, keine Ausnahmen eintragen.
 - Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.2**. Neue Version nur auf Wunsch des Nutzers.
 
 ## Code-Regeln
@@ -46,7 +47,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 ## Fallen (hier ist schon etwas schiefgegangen)
 - Server-Felder **nie aus der Eingabe** übernehmen (Belege, Foto, Stufen, Geprüft, Bereinigt, Geloescht, AusgeschiedenAm, Verschickt, ZuletztGenutzt, PostAm …): beim Anlegen/Ändern leeren oder vom alten Eintrag holen.
 - Leere Listen immer als `[]` liefern, nie `nil` (`leer_test.go` prüft auf `null`). Zahlen nie als »-0« anzeigen (`fmtNum`/`nf2`/`nfFlex`/`nfIn`).
-- Monate rechnen mit `monateDazu(t, n)`, nie `AddDate(0, n, 0)`; Verlängerungen immer vom Ursprungsdatum.
+- Monate und Jahre rechnen mit `monateDazu(t, n)` (Jahre: `12*n`), nie `AddDate` mit Monaten/Jahren; Verlängerungen immer vom Ursprungsdatum. Fristen tagesgenau vergleichen (Datum als Text), nicht mit der Uhrzeit von `time.Now()`.
 - JS: `replaceChildren(..., null)` schreibt »null« (leeres Element übergeben); `tr.append(array)` flacht nicht ab (Spread); kein »NaN« im Text (sonst schlägt `TestAlleLeseRouten` an); Dialog-`cancel` nur behandeln, wenn `e.target === dlg`.
 - CSS: `animation-fill-mode: backwards` (nicht `both`); `prefers-reduced-motion` beachten; `[hidden] { display:none !important }` steht ganz oben.
 - Jahre vor `Settings.Jahr` gibt es nicht (Tests starten im Startjahr). Verbrauch eines Jahres wird im Folgejahr bezahlt; Zahlungen zählen im Rechnungsjahr.
@@ -55,6 +56,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Download-Köpfe nur über `dateiKopf(w, art, name)`, nie `Content-Disposition` von Hand.
 - Gespeicherte Texte können aus älteren Daten oder einem früheren Abgleich kaputt sein: nie `Datum[:4]` oder `Von[:2]` ohne Prüfung (`jahrAusZeit`, `parseDate`, `uhrzeitGueltig`). Was von außen kommt (Abgleich, Import), läuft durch dieselben `cleanXxx` wie die Eingabe von Hand.
 - Division nur durch einen Teiler > 0 (auch nach dem Runden); NaN/Inf lassen sich nicht als JSON senden.
+- Jede Zahl aus Eingabe oder Datei mit `validNum` begrenzen (negativ erlaubt: `validNum(math.Abs(x))`): `round2` von Werten über ~1e306 ergibt »unendlich«, das sich weder speichern noch senden lässt.
 - Zufallstest `TestApiZufall` aus dem Projektordner starten (er liest die Routen aus `api.go`).
 - Online-Demo (`demo/`, `start_wasm.go`): `main()` steht in `start_desktop.go`; nichts darf das Programm beenden (`programmBeenden`). Neue absolute Adressen in `web/*.js` (außer `/api/`, `/bilder/`) lässt `scripts/demo-bauen.sh` abbrechen – dort ergänzen oder relativ schreiben. Dateizugriffe laufen in der Demo über `demo/demo-fs.js`: nur absolute Pfade unter dem Datenordner.
 - Schreibt ein Test in ein Datenverzeichnis: immer `mktemp -d`, nie alte Ordner im Scratchpad (veraltete Daten, Mehrplatz-Sperre).

@@ -159,6 +159,7 @@ func (a *App) handleZaehlerMail(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	d, ok := a.st.zaehlerFehlenLocked(year)
 	verein := a.st.d.Settings.VereinName
+	unterschrift := a.st.d.Settings.Brieftexte.text("unterschrift", nil)
 	a.st.mu.Unlock()
 	if !ok {
 		writeErr(w, notFound("Dieses Jahr gibt es nicht"))
@@ -167,7 +168,7 @@ func (a *App) handleZaehlerMail(w http.ResponseWriter, r *http.Request) {
 	frist := fristParam(r, 14)
 	betreff := fmt.Sprintf("Erinnerung: Zählerstände %d", year)
 	text := fmt.Sprintf("Liebe Gartenfreundin, lieber Gartenfreund,\n\nfür die Abrechnung %d fehlen uns noch die Zählerstände für Wasser (m³) und Strom (kWh) deines Gartens. "+
-		"Bitte teile sie uns bis spätestens %s mit.\n\nVielen Dank!\n%s\n%s", year, germanDate(frist), a.st.d.Settings.Brieftexte.text("unterschrift", nil), verein)
+		"Bitte teile sie uns bis spätestens %s mit.\n\nVielen Dank!\n%s\n%s", year, germanDate(frist), unterschrift, verein)
 	basis := "mailto:?subject=" + mailtoEscape(betreff) + "&body=" + mailtoEscape(text) + "&bcc="
 	var adressen []string
 	laenge := len(basis)

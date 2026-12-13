@@ -88,7 +88,9 @@ func pruefeGemeinnuetzigkeit(g Gemeinnuetzigkeit, heute time.Time) error {
 	if g.Bescheid == "feststellung" {
 		jahre = feststellungGueltig
 	}
-	if d.AddDate(jahre, 0, 0).Before(heute) {
+	// tagesgenau: am Jahrestag selbst liegt der Bescheid noch nicht »länger als« 5 bzw. 3 Jahre zurück; vom 29.02.
+	// aus endet die Frist am 28.02.
+	if monateDazu(d, 12*jahre).Format("2006-01-02") < heute.Format("2006-01-02") {
 		return bad(fmt.Sprintf("Der Bescheid vom %s ist älter als %d Jahre. Zuwendungsbestätigungen dürfen damit nicht mehr ausgestellt werden (§ 63 Abs. 5 AO) – bitte den neuen Bescheid eintragen", germanDate(g.BescheidDatum), jahre))
 	}
 	return nil

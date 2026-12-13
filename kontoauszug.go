@@ -160,6 +160,9 @@ func parseKontoCSV(data []byte) ([]kontoBuchung, int, error) {
 			ausgaben++
 			continue
 		}
+		if !validNum(betrag) { // unsinnig großer Betrag (kaputte Datei): beim Runden würde er unendlich
+			continue
+		}
 		var zweck []string
 		for _, i := range iZweck {
 			if z := feld(row, i); z != "" {

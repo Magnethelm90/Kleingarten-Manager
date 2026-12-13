@@ -140,7 +140,7 @@ func (s *Store) willkommenLocked(id string, heute time.Time) (willkommenDaten, e
 			d.Seit = e.Seit
 		}
 	}
-	ab, bis := heute.Format("2006-01-02"), heute.AddDate(1, 0, 0).Format("2006-01-02")
+	ab, bis := heute.Format("2006-01-02"), monateDazu(heute, 12).Format("2006-01-02")
 	for _, t := range s.d.Termine {
 		if t.Datum >= ab && t.Datum < bis && len(d.Termine) < 14 {
 			d.Termine = append(d.Termine, t)

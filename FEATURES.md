@@ -75,6 +75,8 @@ Schreibweise: **Menü › Reiter** = Fundstelle in der Oberfläche; `datei.go` =
 - Prüfspur der Kasse: Zahlungen (`rechnungen.go`, `zahlungsText`) und Ausgaben samt Belegen und Prüfhaken (`auswertung.go`, `ausgabeKurz`) im Änderungsprotokoll; Prüfhaken fällt bei inhaltlicher Änderung weg; ersetzte Rechnungen nehmen keine Zahlung an; beim Neu-Ausstellen wird der tatsächlich gezahlte Betrag übernommen, Gutschriften festgeschrieben (`zahlungFestschreiben` in `gutschrift.go`); Kontoauszug, Lastschrift, Beitragsübersicht, Excel »Zahlungen« und Rechnungs-E-Mail rechnen nach Gutschriften; Protokoll auch für Anfangsbestand, Versorgerwerte und Ausstellen; Änderungsprotokoll mit 5000 Einträgen (`maxAuditLog` in `store.go`).
 - Datenschutz: Auskunft nach Art. 15, endgültiges Löschen entfernt Name und ID überall, Bereinigung nach Fristen, Papierkorb 30 Tage für Mängel, Termine, Beschlüsse, Verträge und Ausgaben (samt Belegen; Dateien werden erst beim endgültigen Entfernen gelöscht) (`datenschutz.go`, `papierkorb.go`).
 - Updates: nur der Update-Check geht ins Internet (`api.go`).
+- Prüfhelfer für die Entwicklung: statische Fallen-Prüfung des Quelltexts (`fallen_test.go`: Datensperre, Verklemmung, Warten/Hashing unter Sperre, `monateDazu`, Textausschnitte, `pdfBytes`, `dateiKopf`), Zufallstest mit Extremwerten (`apifuzz_test.go`), Browser-Durchlauf aller Seiten (`scripts/oberflaeche-pruefen.cjs`).
+- Jahresfristen (Amtszeit, Bescheid zur Gemeinnützigkeit, Warteliste) über `monateDazu`: vom 29.02. aus bis zum 28.02.; Bescheid gilt tagesgenau bis einschließlich zum Jahrestag (`spenden.go`).
 
 ## Nicht bauen (abgelehnt)
 Luftbild/WMS, Gartenschild/Mitgliedsausweis, Tastenkürzel, Kautions-Feld.

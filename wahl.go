@@ -154,7 +154,7 @@ func (a *App) handleWahl(w http.ResponseWriter, r *http.Request) {
 		bis := ""
 		if in.Amtszeit > 0 {
 			if d, err := parseDate(in.Datum); err == nil {
-				bis = d.AddDate(in.Amtszeit, 0, 0).Format("2006-01-02")
+				bis = monateDazu(d, 12*in.Amtszeit).Format("2006-01-02") // gewählt am 29.02.: bis zum 28.02.
 			}
 		}
 		neu := Amt{Amt: in.Amt, Name: name, Seit: in.Datum, Bis: bis}

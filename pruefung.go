@@ -203,7 +203,7 @@ func (a *App) handlePruefungSpeichern(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Pruefer, in.Feststellungen = trim(in.Pruefer, 200), trim(in.Feststellungen, 3000)
-	if !gueltigesDatum(in.Datum, true) || (in.Kontostand != nil && (math.IsNaN(*in.Kontostand) || math.IsInf(*in.Kontostand, 0))) || (in.Barkasse != nil && !validNum(*in.Barkasse)) {
+	if !gueltigesDatum(in.Datum, true) || (in.Kontostand != nil && !validNum(math.Abs(*in.Kontostand))) || (in.Barkasse != nil && !validNum(*in.Barkasse)) {
 		writeErr(w, bad("Bitte Datum und Beträge prüfen"))
 		return
 	}

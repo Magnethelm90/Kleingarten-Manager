@@ -169,7 +169,7 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 			if g.Bescheid == "feststellung" {
 				jahre = feststellungGueltig
 			}
-			ende := d.AddDate(jahre, 0, 0)
+			ende := monateDazu(d, 12*jahre) // vom 29.02. aus endet die Frist am 28.02. (§ 188 Abs. 3 BGB)
 			switch n := tageBis(heute, ende.Format("2006-01-02")); {
 			case n < 0:
 				add("err", "Bescheid zur Gemeinnützigkeit abgelaufen", "Zuwendungsbestätigungen sind damit nicht mehr möglich. Neuen Bescheid beim Finanzamt anfordern und eintragen.", "admin:spenden", "Spenden")

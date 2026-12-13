@@ -25,7 +25,7 @@ func (s *Store) planerAufgabenLocked(heute time.Time, add func(stufe, titel, tex
 		plan := s.vereinsjahrLocked(jahr, heute)
 		for _, m := range plan.Monate {
 			start := time.Date(jahr, time.Month(m.Monat), 1, 0, 0, 0, 0, time.Local)
-			ende := start.AddDate(0, 1, -1)
+			ende := time.Date(jahr, time.Month(m.Monat)+1, 0, 0, 0, 0, 0, time.Local) // letzter Tag des Monats
 			if tag.Before(start.AddDate(0, 0, -planerVorlaufTage)) || tag.After(ende) {
 				continue
 			}

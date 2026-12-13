@@ -412,7 +412,7 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 		return v, bad("Bitte das Fälligkeitsdatum eintragen")
 	}
 	morgen := time.Date(heute.Year(), heute.Month(), heute.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 1)
-	if f.Before(morgen) || f.After(morgen.AddDate(1, 0, 0)) {
+	if f.Before(morgen) || f.After(monateDazu(morgen, 12)) {
 		return v, bad("Das Fälligkeitsdatum muss in der Zukunft liegen (frühestens morgen; die Bank braucht die Datei rechtzeitig vorher)")
 	}
 	if wd := f.Weekday(); wd == time.Saturday || wd == time.Sunday {

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Tests zu Fehlern aus der Durchsicht des gesamten Codes (Dezember 2026).
@@ -251,5 +252,70 @@ func TestFaelligkeitMitRatenplanImKalender(t *testing.T) {
 	body := do(h, "GET", "/api/export-ics?year=2025", nil).Body.String()
 	if !strings.Contains(body, "20260504") {
 		t.Errorf("Kalender ohne Ratentermin:\n%s", body)
+	}
+}
+
+// ---------------------------------------------------------------- Durchsicht 13.12.2026
+
+// Fristen in Jahren rechnen vom 29.02. aus bis zum 28.02. (§ 188 Abs. 3 BGB), nicht bis zum 01.03.
+func TestJahresfristAmSchalttag(t *testing.T) {
+	d := time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC)
+	if got := monateDazu(d, 12*3).Format("2006-01-02"); got != "2031-02-28" {
+		t.Errorf("29.02.2028 + 3 Jahre = %s", got)
+	}
+	app, h := newTestApp(t)
+	app.st.mu.Lock()
+	app.st.d.Aemter = []Amt{{ID: "a1", Amt: "Kassenwart/in", Name: "Alt Person", Seit: "2020-03-01"}}
+	app.st.mu.Unlock()
+	ein := map[string]any{"amt": "Kassenwart/in", "amtId": "a1", "datum": "2028-02-29", "uebernehmen": true, "amtszeit": 3,
+		"kandidaten": []map[string]any{{"name": "Neu Person", "stimmen": 12}}, "nein": 0, "enthaltung": 0, "ungueltig": 0}
+	if rec := do(h, "POST", "/api/admin/wahl", ein); rec.Code != 200 {
+		t.Fatalf("Wahl: %d %s", rec.Code, rec.Body)
+	}
+	app.st.mu.Lock()
+	for _, a := range app.st.d.Aemter {
+		if a.Name == "Neu Person" && a.Bis != "2031-02-28" {
+			t.Errorf("Amtszeit bis %s, erwartet 2031-02-28", a.Bis)
+		}
+	}
+	app.st.mu.Unlock()
+}
+
+// Der Bescheid zur Gemeinnützigkeit gilt bis einschließlich zum Jahrestag (»nicht länger als 5 Jahre zurück«) –
+// auch tagsüber, nicht nur um Mitternacht.
+func TestBescheidGiltBisZumJahrestag(t *testing.T) {
+	g := Gemeinnuetzigkeit{Anschrift: "Am Garten 1", Zweck: "der Kleingärtnerei", Finanzamt: "Musterstadt", Steuernummer: "12/345/67890",
+		Bescheid: "freistellung", BescheidDatum: "2022-03-15", Veranlagung: "2019–2021"}
+	if err := pruefeGemeinnuetzigkeit(g, time.Date(2027, 3, 15, 15, 30, 0, 0, time.Local)); err != nil {
+		t.Errorf("am Jahrestag nachmittags abgelehnt: %v", err)
+	}
+	if pruefeGemeinnuetzigkeit(g, time.Date(2027, 3, 16, 0, 5, 0, 0, time.Local)) == nil {
+		t.Error("am Tag nach dem Jahrestag noch angenommen")
+	}
+	g.BescheidDatum = "2024-02-29"
+	if pruefeGemeinnuetzigkeit(g, time.Date(2029, 3, 1, 9, 0, 0, 0, time.Local)) == nil {
+		t.Error("Bescheid vom 29.02.2024 am 01.03.2029 noch angenommen (Frist endet am 28.02.)")
+	}
+}
+
+// Unsinnig große Beträge dürfen nicht zu »unendlich« werden: Das ließe sich weder speichern noch anzeigen.
+func TestRiesigeBetraege(t *testing.T) {
+	_, h := newTestApp(t)
+	for _, v := range []float64{-1.7e308, 1.7e308, 1e300} {
+		if rec := do(h, "PUT", "/api/admin/kassenpruefung?year=2025", map[string]any{"pruefer": "P", "kontostand": v}); rec.Code != http.StatusBadRequest {
+			t.Errorf("Kontostand %g: %d %s", v, rec.Code, rec.Body)
+		}
+	}
+	if rec := do(h, "PUT", "/api/admin/kassenpruefung?year=2025", map[string]any{"pruefer": "P", "kontostand": -1234.56}); rec.Code != 200 {
+		t.Errorf("negativer Kontostand abgelehnt: %d %s", rec.Code, rec.Body)
+	}
+	csv := cp1252(`"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"BIC (SWIFT-Code)";"Betrag";"Waehrung";"Info"
+"DE001";"03.02.26";"03.02.26";"GUTSCHRIFT";"Rechnung 2025-1-03";"Jürgen Müller";"DE02";"X";"1e300";"EUR";"Umsatz gebucht"
+"DE001";"04.02.26";"04.02.26";"GUTSCHRIFT";"Rechnung 2025-1-04";"Anna Beispiel";"DE03";"X";"12,50";"EUR";"Umsatz gebucht"
+"DE001";"05.02.26";"05.02.26";"GUTSCHRIFT";"Rechnung 2025-1-05";"Kaputt";"DE04";"X";"1.7e308";"EUR";"Umsatz gebucht"
+`)
+	b, _, err := parseKontoCSV(csv)
+	if err != nil || len(b) != 1 || b[0].Betrag != 12.5 {
+		t.Fatalf("Buchungen: %+v %v", b, err)
 	}
 }

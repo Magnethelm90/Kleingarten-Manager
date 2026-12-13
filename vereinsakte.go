@@ -190,7 +190,7 @@ func buildUebergabe(d uebergabeDaten, heute time.Time) ([]byte, error) {
 			if d.G.Bescheid == "feststellung" {
 				j = feststellungGueltig
 			}
-			gueltig = b.AddDate(j, 0, 0).Format("02.01.2006")
+			gueltig = monateDazu(b, 12*j).Format("02.01.2006")
 		}
 		y = mappeTabelle(pdf, y, [][2]string{{"Finanzamt / StNr.", d.G.Finanzamt + " / " + d.G.Steuernummer}, {"Bescheid vom", germanDate(d.G.BescheidDatum)},
 			{"Zuwendungsbestätigungen bis", gueltig}})

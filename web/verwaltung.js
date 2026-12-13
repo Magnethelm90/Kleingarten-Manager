@@ -643,8 +643,8 @@ function verwaltungAemter() {
           mehrMenue([{ label: 'Bearbeiten', aktion: () => nachher(amtDialog(x)) }, loeschen(x)])))))))
       : h('div', { class: 'card' }, leer('personen', 'Noch keine Ämter eingetragen', 'Vorsitz, Kasse, Schriftführung, Kassenprüfung … mit Amtszeit – dann denkt das Programm an die nächste Wahl.', '+ Amt', () => nachher(amtDialog(null)))),
     frueher.length ? h('details', { class: 'card', style: 'margin-top:12px' }, h('summary', null, `Frühere Amtsinhaber (${frueher.length})`),
-      h('table', { class: 'data' }, h('tbody', null, frueher.map((x) => h('tr', null, h('td', null, x.amt), h('td', null, x.name),
-        h('td', null, `${x.seit ? deDate(x.seit) : '?'} – ${x.bis ? deDate(x.bis) : '?'}`), h('td', { class: 'aktionen' }, mehrMenue([loeschen(x)]))))))) : null);
+      h('div', { class: 'tablewrap', style: 'margin-top:8px' }, h('table', { class: 'data' }, h('tbody', null, frueher.map((x) => h('tr', null, h('td', null, x.amt), h('td', null, x.name),
+        h('td', null, `${x.seit ? deDate(x.seit) : '?'} – ${x.bis ? deDate(x.bis) : '?'}`), h('td', { class: 'aktionen' }, mehrMenue([loeschen(x)])))))))) : null);
 }
 
 async function beschlussDialog(b) {
