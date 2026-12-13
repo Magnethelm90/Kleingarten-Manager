@@ -32,6 +32,18 @@ func TestKuendigungsFrist(t *testing.T) {
 			t.Errorf("%s: %s, erwartet %s", eingang, got, want)
 		}
 	}
+	// Frist liegt im Vorjahr des Pachtendes: bis 31.10. zum 31.01. des Folgejahres
+	w := KuendigungsRegel{Zum: "01-31", Bis: "10-31"}
+	for eingang, want := range map[string]string{
+		"2026-10-15": "2027-01-31",
+		"2026-10-31": "2027-01-31",
+		"2026-11-10": "2028-01-31",
+		"2027-01-05": "2028-01-31",
+	} {
+		if got := w.fristgerecht(eingang); got != want {
+			t.Errorf("bis 31.10. zum 31.01.: %s → %s, erwartet %s", eingang, got, want)
+		}
+	}
 	if (KuendigungsRegel{Zum: "13-40"}).mitStandard().Zum != "11-30" {
 		t.Error("ungültige Regel nicht ersetzt")
 	}

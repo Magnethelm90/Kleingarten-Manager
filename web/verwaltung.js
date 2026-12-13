@@ -366,12 +366,14 @@ const mtText = (mt) => { const [m, d] = (mt || '').split('-').map(Number); retur
 
 // frühestes Pachtende nach der Regel (wie KuendigungsRegel.fristgerecht in kuendigung.go)
 function fristgerecht(eingang, regel) {
-  if (!eingang) return '';
-  let y = Number(eingang.slice(0, 4));
-  if (eingang > `${y}-${regel.bis}`) y++;
-  let ende = `${y}-${regel.zum}`;
-  if (ende < eingang) ende = `${y + 1}-${regel.zum}`;
-  return ende;
+  const j = Number((eingang || '').slice(0, 4));
+  if (!j) return '';
+  for (let y = j; y <= j + 2; y++) {
+    const ende = `${y}-${regel.zum}`;
+    const fristJahr = regel.bis > regel.zum ? y - 1 : y; // Frist im Vorjahr, z. B. bis 31.10. zum 31.01.
+    if (eingang <= `${fristJahr}-${regel.bis}` && ende >= eingang) return ende;
+  }
+  return '';
 }
 
 async function kuendigungDialog(p, k) {

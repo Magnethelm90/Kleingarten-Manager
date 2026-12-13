@@ -37,21 +37,25 @@ func monatTagGueltig(s string) bool {
 	return len(s) == 5 && err == nil
 }
 
-// fristgerecht: frühestes Pachtende für eine Kündigung, die am eingang eingeht.
+// fristgerecht: frühestes Pachtende für eine Kündigung, die am eingang eingeht. Zu jedem möglichen Pachtende gehört
+// der letzte Tag der Kündigungsfrist davor: im selben Jahr (bis 31.08. zum 30.11.) oder, wenn der Stichtag der Frist
+// später im Jahr liegt als das Pachtende, im Vorjahr (bis 31.10. zum 31.01. des Folgejahres).
 func (r KuendigungsRegel) fristgerecht(eingang string) string {
 	t, err := parseDate(eingang)
 	if err != nil {
 		return ""
 	}
-	y := t.Year()
-	if eingang > fmt.Sprintf("%d-%s", y, r.Bis) {
-		y++
+	for y := t.Year(); y <= t.Year()+2; y++ {
+		ende := fmt.Sprintf("%d-%s", y, r.Zum)
+		fristJahr := y
+		if r.Bis > r.Zum {
+			fristJahr = y - 1
+		}
+		if eingang <= fmt.Sprintf("%d-%s", fristJahr, r.Bis) && ende >= eingang {
+			return ende
+		}
 	}
-	ende := fmt.Sprintf("%d-%s", y, r.Zum)
-	if ende < eingang {
-		ende = fmt.Sprintf("%d-%s", y+1, r.Zum)
-	}
-	return ende
+	return ""
 }
 
 type Kuendigung struct {

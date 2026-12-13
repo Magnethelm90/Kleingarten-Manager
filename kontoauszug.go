@@ -484,6 +484,7 @@ func (a *App) handleKontoauszugBuchen(w http.ResponseWriter, r *http.Request) {
 		}
 		x := rech[z.RechnungID]
 		a.st.kontoLernenLocked(z.Name, x.PaechterID)
+		vorher := zahlungsText(x)
 		bezahlt := round2(paidAmount(x) + z.Betrag)
 		if x.BezahltAm == "" || z.Datum > x.BezahltAm {
 			x.BezahltAm = z.Datum
@@ -491,6 +492,12 @@ func (a *App) handleKontoauszugBuchen(w http.ResponseWriter, r *http.Request) {
 		x.BezahltBetrag = nil
 		if bezahlt != zuZahlen(x) { // nach Gutschriften: wer den alten Betrag überweist, hat zu viel gezahlt
 			x.BezahltBetrag = &bezahlt // nur bei Teil- oder Mehrzahlung speichern, wie bei der Eingabe von Hand
+		}
+		// je Rechnung ins Änderungsprotokoll, wie beim Eintragen von Hand (Prüfspur der Kasse)
+		if vorher == "" {
+			a.st.audit("Zahlung eingetragen (Kontoauszug): Rechnung %s, %s", x.Nummer, zahlungsText(x))
+		} else {
+			a.st.audit("Zahlung geändert (Kontoauszug): Rechnung %s, %s (vorher %s)", x.Nummer, zahlungsText(x), vorher)
 		}
 	}
 	if n := len(a.st.d.KontoFingerprints); n > maxFingerprints {
