@@ -506,7 +506,16 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 	pdf.AddPage()
 	zeichneKopf(pdf, s)
 	y := mappeAbschnitt(pdf, s, 36, fmt.Sprintf("Haushaltsplan %d – Plan und Ist", jahr))
+	fuss := fmt.Sprintf("%s · Haushaltsplan %d · Ist-Werte laut Kassenbericht, Stand %s", s.VereinName, jahr, time.Now().Format("02.01.2006"))
+	platz := func(h float64) { // bei vielen Posten auf der nächsten Seite weiter (bis zu 100 je Seite sind erlaubt)
+		if y+h > 278 {
+			mappeFuss(pdf, s, fuss)
+			pdf.AddPage()
+			y = 20
+		}
+	}
 	tabelle := func(titel string, l []haushaltZeile) {
+		platz(20)
 		pdf.SetFont("lib", "B", 10)
 		pdf.SetFillColor(240, 243, 238)
 		pdf.SetXY(leftX, y)
@@ -531,6 +540,7 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 				continue
 			}
 			si += z.Ist
+			platz(6)
 			pdf.SetFont("lib", "", 10)
 			pdf.SetXY(leftX, y)
 			pdf.CellFormat(rightX-leftX-105, 6, z.Posten, "", 0, "L", false, 0, "")
@@ -539,6 +549,7 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 			pdf.CellFormat(35, 6, abw, "", 0, "R", false, 0, "")
 			y += 6
 		}
+		platz(6.5)
 		pdf.SetFont("lib", "B", 10)
 		pdf.SetXY(leftX, y)
 		pdf.CellFormat(rightX-leftX-105, 6.5, "Summe", "T", 0, "L", false, 0, "")
@@ -550,10 +561,11 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 	tabelle("Einnahmen", h.Einnahmen)
 	tabelle("Ausgaben", h.Ausgaben)
 	if h.Notiz != "" {
+		platz(20)
 		y = mappeAbschnitt(pdf, s, y, "Erläuterungen")
 		mappeText(pdf, y, h.Notiz, 10)
 	}
-	mappeFuss(pdf, s, fmt.Sprintf("%s · Haushaltsplan %d · Ist-Werte laut Kassenbericht, Stand %s", s.VereinName, jahr, time.Now().Format("02.01.2006")))
+	mappeFuss(pdf, s, fuss)
 	out, err := pdfBytes(pdf)
 	return out, fmt.Sprintf("Haushaltsplan_%d.pdf", jahr), err
 }

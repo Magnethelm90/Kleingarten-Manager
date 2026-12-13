@@ -126,6 +126,17 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 	}
 	muss("POST", "/api/admin/befragungen", map[string]any{"titel": langerText(120), "einleitung": langerText(1500), "fragen": fragen, "rueckgabe": 10})
 	muss("PUT", "/api/admin/vertragsbestimmungen", map[string]any{"text": strings.Repeat(langerText(900)+"\n\n", 20)})
+	posten := map[string]float64{}
+	for i := 0; i < 100; i++ {
+		posten[fmt.Sprintf("%03d %s", i, langerText(56))] = 1234.56
+	}
+	muss("PUT", fmt.Sprintf("/api/admin/haushalt?year=%d", jahr), map[string]any{"einnahmen": posten, "ausgaben": posten, "notiz": langerText(2000)})
+	// viele Gärten mit langen Namen und Anschriften (Listen, Bögen, Lageplan)
+	for i := 0; i < 150; i++ {
+		muss("POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": fmt.Sprintf("9%03d", i), "gartennr": fmt.Sprintf("G%03d", i), "name": langerText(100),
+			"strasse": langerText(100), "plzOrt": langerText(100), "gartengroesse": 300, "wasserzaehlerNr": langerText(40), "stromzaehlerNr": langerText(40),
+			"email": fmt.Sprintf("p%d@example.org", i), "telefon": langerText(40)})
+	}
 
 	// IDs aller Einträge sammeln (für {id} in den Routen)
 	app.st.mu.Lock()
