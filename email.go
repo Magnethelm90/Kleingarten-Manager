@@ -50,7 +50,14 @@ func rechnungsMail(r *Rechnung) (betreff, text string) {
 		if len(r.Gutschriften) > 0 { // nach einer Gutschrift ist weniger zu zahlen als auf der Rechnung steht
 			fmt.Fprintf(&b, "Nach Abzug der Gutschrift beträgt der Rechnungsbetrag noch %s.\n", fmtEUR(zuZahlen(r)))
 		}
-		fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s bis zum %s auf folgendes Konto:\n", fmtEUR(zuZahlen(r)), germanDate(s.Zahlungsziel))
+		switch offen := openAmount(r); {
+		case len(r.Ratenplan) > 0: // vereinbarter Ratenplan: die nächste offene Rate, nicht das allgemeine Zahlungsziel
+			fmt.Fprintf(&b, "Wie vereinbart zahlen Sie in Raten; noch offen sind %s, die nächste Rate ist am %s fällig. Bitte auf folgendes Konto:\n", fmtEUR(offen), germanDate(faelligAm(r)))
+		case r.BezahltAm != "" && offen > 0.004:
+			fmt.Fprintf(&b, "Bisher sind %s eingegangen. Bitte überweisen Sie den Rest von %s bis zum %s auf folgendes Konto:\n", fmtEUR(paidAmount(r)), fmtEUR(offen), germanDate(s.Zahlungsziel))
+		default:
+			fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s bis zum %s auf folgendes Konto:\n", fmtEUR(zuZahlen(r)), germanDate(s.Zahlungsziel))
+		}
 		if s.BankName != "" {
 			fmt.Fprintf(&b, "%s\n", s.BankName)
 		}

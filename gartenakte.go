@@ -176,12 +176,12 @@ func (a *App) handleDokumentDelete(w http.ResponseWriter, r *http.Request) {
 	for i, d := range a.st.d.Dokumente {
 		if d.ID == id {
 			a.st.d.Dokumente = append(a.st.d.Dokumente[:i], a.st.d.Dokumente[i+1:]...)
-			a.st.entferneDokumentDatei(d.Datei)
 			a.st.audit("Gartenakte %s: Dokument gelöscht (%s)", d.Gartennr, d.Art)
 			if err := a.st.saveLocked(); err != nil {
-				writeErr(w, err)
+				writeErr(w, err) // der Eintrag bleibt (zurückgesetzt), also auch die Datei
 				return
 			}
+			a.st.entferneDokumentDatei(d.Datei) // erst nach dem Speichern: sonst zeigte ein Eintrag ins Leere
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -433,5 +435,63 @@ func TestBeispieldatenNichtUeberEigeneEinstellungen(t *testing.T) {
 	defer app.st.mu.Unlock()
 	if app.st.d.Settings.VereinName != "KGV Eigene Angaben e. V." || app.st.d.Demo {
 		t.Errorf("Einstellungen überschrieben: %q", app.st.d.Settings.VereinName)
+	}
+}
+
+// Rechnungs-E-Mail: mit Ratenplan die nächste Rate und der offene Rest, nach einer Teilzahlung nur noch der Rest.
+func TestRechnungsMailRatenUndTeilzahlung(t *testing.T) {
+	r := &Rechnung{Jahr: 2025, Nummer: "100-1", Settings: Settings{VereinName: "KGV", IBAN: "DE00", Zahlungsziel: "2026-02-15"},
+		Paechter: Paechter{Name: "Erika"}, Result: Result{Gesamt: 300}}
+	_, text := rechnungsMail(r)
+	if !strings.Contains(text, "300,00 € bis zum 15.02.2026") {
+		t.Errorf("ohne Zahlung: %s", text)
+	}
+	r.BezahltAm, r.BezahltBetrag = "2026-02-01", fp(100)
+	_, text = rechnungsMail(r)
+	if !strings.Contains(text, "Rest von 200,00 €") {
+		t.Errorf("Teilzahlung: %s", text)
+	}
+	r.Ratenplan = []Rate{{Faellig: "2026-03-01", Betrag: 100}, {Faellig: "2026-04-01", Betrag: 200}}
+	_, text = rechnungsMail(r)
+	if !strings.Contains(text, "noch offen sind 200,00 €, die nächste Rate ist am 01.04.2026") {
+		t.Errorf("Ratenplan: %s", text)
+	}
+}
+
+// Fristenkalender: Die Zahlungsfrist einer Mahnung bleibt nach einer Teilzahlung drin, nach voller Zahlung nicht.
+func TestFristenkalenderMahnungNachTeilzahlung(t *testing.T) {
+	heute := time.Date(2026, 3, 1, 10, 0, 0, 0, time.Local)
+	r := &Rechnung{ID: "r1", Nummer: "100-1", Status: statusGueltig, Result: Result{Gesamt: 200},
+		BezahltAm: "2026-02-20", BezahltBetrag: fp(50), Mahnungen: []Mahnung{{Stufe: 1, Datum: "2026-02-25", Frist: "2026-03-10"}}}
+	s := &Store{d: &Data{Rechnungen: []*Rechnung{r}}}
+	if l := s.fristenLocked(heute); len(l) != 1 {
+		t.Fatalf("Teilzahlung: %d Einträge, erwartet 1", len(l))
+	}
+	r.BezahltBetrag = nil // voll bezahlt
+	if l := s.fristenLocked(heute); len(l) != 0 {
+		t.Fatalf("voll bezahlt: %d Einträge, erwartet 0", len(l))
+	}
+}
+
+// Gutschrift-Schreiben nach einer Teilzahlung nennt den offenen Rest, nicht den ganzen neuen Rechnungsbetrag.
+func TestGutschriftSchreibenNachTeilzahlung(t *testing.T) {
+	if _, err := exec.LookPath("pdftotext"); err != nil {
+		t.Skip("pdftotext fehlt")
+	}
+	s := defaultSettings()
+	rec := &Rechnung{Nummer: "100-1", Settings: s, Paechter: Paechter{Name: "Erika"}, Result: Result{Gesamt: 300},
+		BezahltAm: "2026-02-01", BezahltBetrag: fp(100), Gutschriften: []Gutschrift{{Nummer: "GS-100-1-1", Datum: "2026-02-10", Betrag: 50, Grund: "Zähler"}}}
+	pdf, err := buildGutschrift(s, rec.Paechter, rec, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datei := filepath.Join(t.TempDir(), "g.pdf")
+	if err := os.WriteFile(datei, pdf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := exec.Command("pdftotext", datei, "-").Output()
+	text := strings.Join(strings.Fields(string(out)), " ")
+	if !strings.Contains(text, "Rest von 150,00 €") || strings.Contains(text, "neuen Rechnungsbetrag von 250,00 €") {
+		t.Errorf("Hinweis im Gutschrift-Schreiben: %s", text)
 	}
 }

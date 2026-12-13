@@ -147,6 +147,14 @@ func (a *App) handleDruckPostVermerken(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDruckPost liefert alle Postversand-Rechnungen eines Jahres als eine PDF-Datei zum Ausdrucken.
+// druckDateiname: »…_Postversand.pdf« nur, wenn auch nur die Rechnungen mit Postversand darin sind.
+func druckDateiname(r *http.Request, year int) string {
+	if r.URL.Query().Get("versand") == "alle" {
+		return fmt.Sprintf("Rechnungen_%d_alle.pdf", year)
+	}
+	return fmt.Sprintf("Rechnungen_%d_Postversand.pdf", year)
+}
+
 func (a *App) handleDruckPost(w http.ResponseWriter, r *http.Request) {
 	pdf, year, _, err := a.druckPDF(r)
 	if err != nil {
@@ -154,7 +162,7 @@ func (a *App) handleDruckPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	dateiKopf(w, "inline", fmt.Sprintf("Rechnungen_%d_Postversand.pdf", year))
+	dateiKopf(w, "inline", druckDateiname(r, year))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pdf)
 }
@@ -167,7 +175,7 @@ func (a *App) handleDruckPostOeffnen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	full, err := a.st.schreibeDruckdatei(fmt.Sprintf("Rechnungen_%d_Postversand.pdf", year), pdf)
+	full, err := a.st.schreibeDruckdatei(druckDateiname(r, year), pdf)
 	if err != nil {
 		writeErr(w, err)
 		return

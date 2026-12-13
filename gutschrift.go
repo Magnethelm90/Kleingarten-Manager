@@ -247,8 +247,11 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 		hinweis = fmt.Sprintf("Die Rechnung wurde bereits bezahlt. Der Verein erstattet Ihnen den zu viel gezahlten Betrag von %s auf das Ihnen bekannte Konto beziehungsweise verrechnet ihn mit der nächsten Abrechnung.", fmtEUR(round2(bezahlt-nachher)))
 	case nachher <= 0.004:
 		hinweis = "Damit ist die Rechnung ausgeglichen. Es ist nichts mehr zu zahlen."
+	case bezahlt > 0.004: // Teilzahlung: nur der Rest ist noch zu überweisen
+		hinweis = fmt.Sprintf("Bereits eingegangen sind %s. Bitte überweisen Sie nur noch den Rest von %s bis zum %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
+			fmtEUR(bezahlt), fmtEUR(round2(nachher-bezahlt)), germanDate(s.Zahlungsziel), s.BankName, s.IBAN, rec.Nummer)
 	default:
-		hinweis = fmt.Sprintf("Bitte überweisen Sie nur noch den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) bis zum %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s. Eine bereits eingegangene Zahlung ist angerechnet.",
+		hinweis = fmt.Sprintf("Bitte überweisen Sie nur noch den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) bis zum %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
 			fmtEUR(nachher), germanDate(s.Zahlungsziel), s.BankName, s.IBAN, rec.Nummer)
 	}
 	pdf.SetFont("lib", "", 10)

@@ -513,7 +513,7 @@ func (a *App) handleBelegDelete(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, notFound("Dieser Beleg existiert nicht"))
 				return
 			}
-			a.st.entferneBeleg(j.Ausgaben[i].Belege[idxParam])
+			weg := j.Ausgaben[i].Belege[idxParam]
 			// neue Liste statt Löschen an Ort und Stelle (Kopien der Ausgabe, z. B. im Kassenbericht, teilen sie sonst)
 			j.Ausgaben[i].Belege = slices.Delete(slices.Clone(j.Ausgaben[i].Belege), idxParam, idxParam+1)
 			text := fmt.Sprintf("Ausgabe %d: Beleg entfernt (%s)", year, ausgabeKurz(j.Ausgaben[i]))
@@ -522,11 +522,13 @@ func (a *App) handleBelegDelete(w http.ResponseWriter, r *http.Request) {
 				text += ", Prüfhaken entfernt"
 			}
 			a.st.audit("%s", text)
+			antwort := j.Ausgaben[i]
 			if err := a.st.saveLocked(); err != nil {
-				writeErr(w, err)
+				writeErr(w, err) // der Beleg bleibt eingetragen (zurückgesetzt), also auch die Datei
 				return
 			}
-			writeJSON(w, 200, j.Ausgaben[i])
+			a.st.entferneBeleg(weg) // erst nach dem Speichern: sonst zeigte der Eintrag ins Leere
+			writeJSON(w, 200, antwort)
 			return
 		}
 	}

@@ -32,7 +32,8 @@ func (s *Store) fristenLocked(heute time.Time) []fristEintrag {
 		}
 	}
 	for _, r := range s.d.Rechnungen {
-		if r.Status != "gueltig" || r.BezahltAm != "" || len(r.Mahnungen) == 0 {
+		// nach einer Teilzahlung läuft die Mahnfrist für den Rest weiter (wie im Cockpit: offener Betrag zählt)
+		if r.Status != statusGueltig || r.Result.Gesamt <= 0 || r.Bereinigt || openAmount(r) <= 0.004 || len(r.Mahnungen) == 0 {
 			continue
 		}
 		m := r.Mahnungen[len(r.Mahnungen)-1]
