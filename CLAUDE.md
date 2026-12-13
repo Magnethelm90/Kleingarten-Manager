@@ -12,7 +12,8 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Tests: `go vet ./... && go test ./...` (~35 s). Starten: `go run . -data <ordner> -no-browser -port 8080` (Datenordner immer frisch mit `mktemp -d`).
 - Vor größeren Pushes zusätzlich: `staticcheck -checks "all,-ST1005,-ST1000,-ST1003,-ST1021" ./...` (deutsche Fehlertexte sind gewollt), `deadcode .` (`externalURLAllowed` nur unter Build-Tag genutzt), `govulncheck ./...`, `go test -race ./...` (~4 min), ESLint 9 (`@eslint/js` recommended + `globals.browser`) über die zusammengehängten `web/*.js`, Zufallstest `KM_FUZZ=1 KM_FUZZ_N=60 KM_FUZZ_SEED=n go test -run TestApiZufall`.
 - UI mit Playwright (Chromium vorinstalliert): `node scripts/oberflaeche-pruefen.cjs` (und `--leer`) prüft alle Seiten, Reiter und Filter bei 1366 px und 390 px auf »null«/»NaN«, JS-/Serverfehler und Breite. Nur der Lageplan darf am Handy breiter sein.
-- `fallen_test.go` prüft die Fallen unten statisch (Sperre, `monateDazu`, Textausschnitte, `pdfBytes`, `dateiKopf`). Schlägt er an: Code umstellen, keine Ausnahmen eintragen.
+- `fallen_test.go` prüft die Fallen unten statisch (Sperre, `monateDazu`, Textausschnitte, `pdfBytes`, `dateiKopf`, Daten nach `Unlock`, `audit` vor dem Speichern, Listen in Einträgen). Schlägt er an: Code umstellen, keine Ausnahmen eintragen.
+- `pdf_rand_test.go` erzeugt jedes PDF mit den längsten erlaubten Texten und prüft mit `pdftotext -bbox` (poppler-utils) auf Text im Rand oder übereinander. Neue PDF-Routen oder Textfelder dort mit langen Werten füllen.
 - Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.2**. Neue Version nur auf Wunsch des Nutzers.
 
 ## Code-Regeln
@@ -54,6 +55,10 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Passwort-Hashing (PBKDF2) und `time.Sleep` nie unter `a.st.mu` (friert das Programm ein); Fehlversuche über `a.adminSperre`/`a.pruefSperre.pruefe()`.
 - Alles, was Kasse oder Zahlungen ändert, gehört ins Änderungsprotokoll (`audit`, ohne Namen); Prüfhaken bei inhaltlicher Änderung zurücksetzen.
 - Download-Köpfe nur über `dateiKopf(w, art, name)`, nie `Content-Disposition` von Hand.
+- Nach `a.st.mu.Unlock()` keine Zeiger, Slices oder Maps aus den Daten weiterverwenden (Kopie unter der Sperre). Listen und Maps **in** Einträgen (Stufen, Checkliste, Posten, Verlauf …) nie an Ort und Stelle ändern, sondern kopieren und neu zuweisen (`slices.Clone`, `maps.Clone`): Ansichten teilen sie.
+- `audit()` vor `saveLocked()`/`speichernUndAntworten()`; Dateien erst löschen, wenn das Speichern geklappt hat.
+- PDF-Text aus Eingaben nie ungeprüft per `MultiCell`/`CellFormat` setzen: mehrzeilig mit `fliesstext` (Seitenumbruch), einzeilig mit `passendKlein`. Einheitspreise mit `fmtPreis` (bis 4 Stellen).
+- Zeichenlängen mit `[]rune` bzw. `trim(s, n)` begrenzen, nie mit `len(s)` (Bytes: Umlaute zählen doppelt).
 - Gespeicherte Texte können aus älteren Daten oder einem früheren Abgleich kaputt sein: nie `Datum[:4]` oder `Von[:2]` ohne Prüfung (`jahrAusZeit`, `parseDate`, `uhrzeitGueltig`). Was von außen kommt (Abgleich, Import), läuft durch dieselben `cleanXxx` wie die Eingabe von Hand.
 - Division nur durch einen Teiler > 0 (auch nach dem Runden); NaN/Inf lassen sich nicht als JSON senden.
 - Jede Zahl aus Eingabe oder Datei mit `validNum` begrenzen (negativ erlaubt: `validNum(math.Abs(x))`): `round2` von Werten über ~1e306 ergibt »unendlich«, das sich weder speichern noch senden lässt.

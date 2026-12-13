@@ -56,7 +56,7 @@ Das Programm erinnert nicht von selbst: einmal im Jahr (z. B. beim Jahreswechsel
 nachsehen.
 
 **Übergabeprotokolle** (Pächterwechsel) zählen zu den Jahresunterlagen ihres Übergabejahres: Beim endgültigen
-Löschen eines Pächters verschwinden sein Name und seine Anschrift sofort daraus, nach Ablauf der Frist werden auch
+Löschen eines Pächters verschwinden sein Name, seine Anschrift und die Verknüpfung (ID) sofort daraus, nach Ablauf der Frist werden auch
 Bemerkungen und Schlüsselangaben entfernt.
 
 **Gartenakte:** Dokumente, die zur Person gehören (beim Hochladen als »gehört zum jetzigen Pächter« markiert, z. B.
