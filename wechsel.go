@@ -330,6 +330,11 @@ func buildUebergabeprotokoll(s Settings, u Uebergabe, offen ...Mangel) ([]byte, 
 	fr, fg, fb := aufgehellt(mr, mg, mb, 0.9)
 
 	y := 36.0
+	const unten = 280.0 // darunter steht auf der letzten Seite die Fußzeile
+	neueSeite := func() float64 {
+		pdf.AddPage()
+		return 30
+	}
 	font := func(style string, size float64) { pdf.SetFont("lib", style, size) }
 	zeile := func(x, w, h float64, txt, align string) {
 		pdf.SetXY(x, y)
@@ -442,8 +447,7 @@ func buildUebergabeprotokoll(s Settings, u Uebergabe, offen ...Mangel) ([]byte, 
 		ueberschrift("Offene Mängel am Übergabetag (aus der Begehung)")
 		for _, m := range offen {
 			if y > 245 {
-				pdf.AddPage()
-				y = 30
+				y = neueSeite()
 			}
 			txt := m.Art + ": " + m.Beschreibung + " (festgestellt " + germanDate(m.Datum)
 			if m.Frist != "" {
@@ -453,10 +457,7 @@ func buildUebergabeprotokoll(s Settings, u Uebergabe, offen ...Mangel) ([]byte, 
 			pdf.SetDrawColor(80, 80, 80)
 			pdf.SetLineWidth(0.3)
 			pdf.Rect(leftX+1, y+1.3, 3.6, 3.6, "D")
-			font("", 9.5)
-			pdf.SetXY(leftX+7, y)
-			pdf.MultiCell(rightX-leftX-7, 5.2, txt, "", "L", false)
-			y = pdf.GetY() + 1.2
+			y = fliesstext(pdf, y, leftX+7, rightX-leftX-7, 5.2, "", 9.5, txt, unten, neueSeite) + 1.2
 		}
 		font("", 8.5)
 		pdf.SetTextColor(100, 100, 100)
@@ -464,8 +465,7 @@ func buildUebergabeprotokoll(s Settings, u Uebergabe, offen ...Mangel) ([]byte, 
 		pdf.SetTextColor(0, 0, 0)
 		y += 9
 		if y > 220 {
-			pdf.AddPage()
-			y = 30
+			y = neueSeite()
 		}
 	}
 
@@ -473,9 +473,10 @@ func buildUebergabeprotokoll(s Settings, u Uebergabe, offen ...Mangel) ([]byte, 
 	font("", 10)
 	start := y
 	if u.Bemerkungen != "" {
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, 5.2, u.Bemerkungen, "", "L", false)
-		y = pdf.GetY() + 2
+		y = fliesstext(pdf, y, leftX, rightX-leftX, 5.2, "", 10, u.Bemerkungen, unten, neueSeite) + 2
+		if y < start {
+			start = y // der Text ging auf einer neuen Seite weiter
+		}
 	}
 	// Platz für handschriftliche Ergänzungen, mindestens drei Linien
 	pdf.SetDrawColor(190, 194, 188)
@@ -483,12 +484,19 @@ func buildUebergabeprotokoll(s Settings, u Uebergabe, offen ...Mangel) ([]byte, 
 	if len(offen) > 0 {
 		linien, platz = 2, 12 // Mängelliste braucht Platz, Unterschriften sollen möglichst auf Seite 1 bleiben
 	}
+	if y+float64(linien)*7 > unten {
+		y = neueSeite()
+		start = y
+	}
 	for i := 0; i < linien || y < start+platz; i++ {
 		y += 7
 		pdf.Line(leftX, y, rightX, y)
 	}
 	y += 8
 
+	if y+7+4*6.6 > unten {
+		y = neueSeite()
+	}
 	ueberschrift("Bei der Übergabe erledigt")
 	punkte := []string{
 		"Garten und Laube geräumt, Abfälle entsorgt",

@@ -576,6 +576,10 @@ func (a *App) maengelschreibenPDF(r *http.Request) ([]byte, string, error) {
 
 // grussUnterschrift setzt Grußformel und Unterschrift (eigene Brieftexte) ab Höhe y.
 func grussUnterschrift(pdf *fpdf.Fpdf, s Settings, y float64) {
+	if y+12 > 280 { // langer Brieftext: Gruß nicht über den Seitenrand schreiben
+		pdf.AddPage()
+		y = 20
+	}
 	pdf.SetXY(leftX, y)
 	pdf.CellFormat(rightX-leftX, 6, s.Brieftexte.text("gruss", nil), "", 0, "L", false, 0, "")
 	pdf.SetXY(leftX, y+6)

@@ -93,10 +93,7 @@ func buildWartelistenBrief(s Settings, b Bewerber, art, garten, datum string) ([
 	pdf.CellFormat(rightX-leftX, 7, titel, "", 0, "L", false, 0, "")
 	pdf.SetTextColor(0, 0, 0)
 	y += 11
-	pdf.SetFont("lib", "", 10)
-	pdf.SetXY(leftX, y)
-	pdf.MultiCell(rightX-leftX, 5.2, gruss+"\n\n"+text, "", "L", false)
-	y = pdf.GetY() + 8
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.2, "", 10, gruss+"\n\n"+text, 280, neueSeiteOben(pdf)) + 8
 	grussUnterschrift(pdf, s, y)
 	return pdfBytes(pdf)
 }

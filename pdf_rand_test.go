@@ -138,6 +138,60 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 			"email": fmt.Sprintf("p%d@example.org", i), "telefon": langerText(40)})
 	}
 
+	// Pächterwechsel mit langen Bemerkungen (Übergabeprotokoll), vor dem Ausstellen der Rechnungen
+	app.st.mu.Lock()
+	var altID string
+	for _, p := range app.st.d.Paechter {
+		if !p.Geloescht && p.AusgeschiedenAm == "" && p.Gartennr != "" && p.ID != pid {
+			altID = p.ID
+			break
+		}
+	}
+	app.st.mu.Unlock()
+	null := 0.0
+	muss("POST", "/api/admin/paechterwechsel", map[string]any{"altId": altID, "datum": fmt.Sprintf("%d-05-01", jahr), "wasserVJ": null, "stromVJ": null,
+		"wasserStand": 99999, "stromStand": 99999, "stunden": 2, "abloese": 1500, "schluessel": langerText(200), "bemerkungen": langerText(1500),
+		"neu": map[string]any{"mitgliedsnr": "8001", "name": langerText(100), "strasse": langerText(100), "plzOrt": langerText(100)}})
+	muss("POST", "/api/admin/warteliste", map[string]any{"name": langerText(100), "anrede": "Frau", "strasse": langerText(100), "plzOrt": langerText(100),
+		"wunsch": langerText(200), "seit": fmt.Sprintf("%d-01-01", jahr), "besichtigungAm": fmt.Sprintf("%d-06-01", jahr), "besichtigungUm": "17:30"})
+	muss("PUT", "/api/admin/vorauszahlungen/soll", map[string]any{"paechterId": pid, "betrag": 30})
+	muss("POST", "/api/admin/vorauszahlungen", map[string]any{"paechterId": pid, "jahr": jahr, "datum": fmt.Sprintf("%d-02-01", jahr), "betrag": 50})
+	// Zählerwechsel und SEPA-Mandate direkt in den Daten (lange Nummern und Namen)
+	app.st.mu.Lock()
+	app.st.d.Sepa.GlaeubigerID = "DE98ZZZ09999999999"
+	if !ibanGueltig(app.st.d.Settings.IBAN) {
+		app.st.d.Settings.IBAN = "DE02120300000000202051"
+	}
+	n := 0
+	for _, p := range app.st.d.Paechter {
+		if p.Geloescht || p.AusgeschiedenAm != "" || n >= 40 {
+			continue
+		}
+		n++
+		alt, neu := 1234.5, 0.0
+		ab := app.st.d.Jahre[yearKey(jahr)].Ablesungen[p.ID]
+		ab.WasserWechsel = &ZaehlerWechsel{AltEnde: &alt, NeueNr: langerText(40), NeuStart: &neu}
+		app.st.d.Jahre[yearKey(jahr)].Ablesungen[p.ID] = ab
+		app.st.d.Mandate = append(app.st.d.Mandate, Mandat{ID: newID(), PaechterID: p.ID, Referenz: fmt.Sprintf("M-%03d", n), Kontoinhaber: langerText(70),
+			IBAN: "DE02120300000000202051", Unterschrieben: fmt.Sprintf("%d-01-01", jahr), Monatsbetrag: 20, Rechnungen: true})
+	}
+	app.st.mu.Unlock()
+	muss("POST", fmt.Sprintf("/api/invoices/issue?year=%d", jahr), map[string]any{"ids": []string{}})
+	app.st.mu.Lock()
+	var rechnung string
+	if len(app.st.d.Rechnungen) > 0 {
+		rechnung = app.st.d.Rechnungen[0].ID
+	}
+	var maengel []string
+	for _, m := range app.st.d.Maengel {
+		maengel = append(maengel, m.ID)
+	}
+	app.st.mu.Unlock()
+	if rechnung == "" {
+		t.Fatal("keine Rechnung ausgestellt")
+	}
+	muss("POST", "/api/admin/rechnungen/"+rechnung+"/gutschrift", map[string]any{"betrag": 1, "grund": langerText(300), "datum": fmt.Sprintf("%d-08-01", jahr)})
+
 	// IDs aller Einträge sammeln (für {id} in den Routen)
 	app.st.mu.Lock()
 	ids := map[string]bool{}
@@ -191,8 +245,10 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 	q := url.Values{"year": {fmt.Sprint(jahr)}, "jahr": {fmt.Sprint(jahr)}, "paechter": {pid}, "paechterId": {pid}, "gartennr": {gartennr},
 		"ids": {strings.Join(spenden, ",")}, "nr": {gartennr}, "anzahl": {"4"}, "amt": {langerText(60)}, "kandidat": {langerText(100), langerText(100)}}
 	geprueft := 0
+	ohnePDF := map[string]bool{}
 	for _, m := range re.FindAllStringSubmatch(string(src), -1) {
 		pfad := m[1]
+		ohnePDF[pfad] = true
 		kandidaten := []string{pfad}
 		if strings.Contains(pfad, "{") {
 			kandidaten = nil
@@ -201,7 +257,7 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 			}
 		}
 		for _, k := range kandidaten {
-			for _, art := range []string{"", "fragebogen", "erfassung", "auswertung", "fruehjahr", "herbst", "erst", "zweit"} {
+			for _, art := range []string{"", "fragebogen", "erfassung", "auswertung", "fruehjahr", "herbst", "erst", "zweit", "angebot", "nachfrage", "bestaetigung", "aufnahmeantrag"} {
 				qq := url.Values{}
 				for a, b := range q {
 					qq[a] = b
@@ -210,15 +266,24 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 					qq.Set("art", art)
 					qq.Set("stufe", art)
 				}
+				if strings.Contains(pfad, "maengel") {
+					qq.Set("ids", strings.Join(maengel, ","))
+				}
 				aktuell = k + "?art=" + art
 				rec := do(h, "GET", k+"?"+qq.Encode(), nil)
 				if rec.Code == http.StatusOK && bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF")) {
 					geprueft++
+					delete(ohnePDF, pfad)
 				}
-				if art == "" && !strings.Contains(pfad, "befragung") && !strings.Contains(pfad, "saison") && !strings.Contains(pfad, "maengelschreiben") {
+				if art == "" && !strings.Contains(pfad, "befragung") && !strings.Contains(pfad, "saison") && !strings.Contains(pfad, "maengelschreiben") && !strings.Contains(pfad, "warteliste") {
 					break
 				}
 			}
+		}
+	}
+	for p := range ohnePDF {
+		if os.Getenv("KM_PDF_LISTE") != "" {
+			t.Log("kein PDF:", p)
 		}
 	}
 	if geprueft < 40 {
@@ -227,5 +292,26 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 	sort.Strings(funde)
 	for _, f := range funde {
 		t.Error(f)
+	}
+}
+
+// Das Übergabeprotokoll schrieb lange Bemerkungen (bis 1500 Zeichen) per MultiCell über den Seitenrand.
+func TestUebergabeprotokollLangeTexte(t *testing.T) {
+	var roh []byte
+	pdfPruefer = func(raw []byte) { roh = raw }
+	defer func() { pdfPruefer = nil }()
+	for _, anzahl := range []int{0, 1, 3, 6, 10} {
+		var m []Mangel
+		for i := 0; i < anzahl; i++ {
+			m = append(m, Mangel{Art: "Hecke", Beschreibung: langerText(300), Datum: "2026-01-01", Frist: "2026-02-01"})
+		}
+		u := Uebergabe{Gartennr: "12", Datum: "2026-05-01", AltName: langerText(100), NeuName: "B",
+			Bemerkungen: langerText(1500), Schluessel: langerText(200)}
+		if _, err := buildUebergabeprotokoll(defaultSettings(), u, m...); err != nil {
+			t.Fatal(err)
+		}
+		if aus := textAusserhalb(roh); len(aus) > 0 {
+			t.Errorf("%d Mängel: Text außerhalb der Seite: %v", anzahl, aus)
+		}
 	}
 }

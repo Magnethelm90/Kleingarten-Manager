@@ -211,12 +211,19 @@ func (a *App) wahlzettelPDF(r *http.Request) ([]byte, string, error) {
 	s := a.st.d.Settings
 	a.st.mu.Unlock()
 	pdf := neuesPDF(s, "Stimmzettel "+amt, false)
-	ew, eh := 190.0, 66.0
+	zeilen := append(append([]string{}, kand...), "Enthaltung")
+	if len(kand) == 1 {
+		zeilen = []string{kand[0] + " – Ja", kand[0] + " – Nein", "Enthaltung"}
+	}
+	// Jede Zeile braucht 6,5 mm, sonst überlappen die Kästchen: bei vielen
+	// Kandidaten wird der Zettel höher und es passen weniger auf eine Seite.
+	ew, eh := 190.0, max(66.0, 23+float64(len(zeilen))*6.5)
+	proSeite := max(1, int(281/(eh+4)))
 	for n := 0; n < anzahl; n++ {
-		if n%4 == 0 {
+		if n%proSeite == 0 {
 			pdf.AddPage()
 		}
-		y0 := 10 + float64(n%4)*(eh+4)
+		y0 := 10 + float64(n%proSeite)*(eh+4)
 		pdf.SetDrawColor(150, 150, 150)
 		pdf.SetDashPattern([]float64{2, 2}, 0)
 		pdf.Rect(10, y0, ew, eh, "D")
@@ -231,20 +238,15 @@ func (a *App) wahlzettelPDF(r *http.Request) ([]byte, string, error) {
 		hinweis := "Bitte höchstens ein Feld ankreuzen. Mehrere Kreuze machen den Stimmzettel ungültig."
 		pdf.CellFormat(ew-8, 5, hinweis, "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
-		zeilen := append(append([]string{}, kand...), "Enthaltung")
-		if len(kand) == 1 {
-			zeilen = []string{kand[0] + " – Ja", kand[0] + " – Nein", "Enthaltung"}
-		}
-		sz := min(6.5, (eh-20)/float64(len(zeilen)))
 		for i, z := range zeilen {
-			y := y0 + 17 + float64(i)*sz
+			y := y0 + 17 + float64(i)*6.5
 			pdf.SetDrawColor(0, 0, 0)
 			pdf.Rect(16, y, 4.2, 4.2, "D")
 			pdf.SetFont("lib", "", 11)
 			pdf.SetXY(24, y-0.7)
 			pdf.CellFormat(ew-24, 5.6, z, "", 0, "L", false, 0, "")
 		}
-		if n%4 == 3 || n == anzahl-1 {
+		if n%proSeite == proSeite-1 || n == anzahl-1 {
 			mappeFuss(pdf, s, s.VereinName+" · Stimmzettel "+amt+" · "+time.Now().Format("02.01.2006"))
 		}
 	}
