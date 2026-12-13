@@ -351,8 +351,10 @@ func (a *App) handleMandatSpeichern(neu bool) http.HandlerFunc {
 			a.st.audit("Lastschriftmandat angelegt: %s", in.Referenz)
 		} else {
 			alt := a.st.d.Mandate[idx]
-			if alt.ZuletztGenutzt != "" && (alt.Referenz != in.Referenz || alt.Unterschrieben != in.Unterschrieben) {
-				writeErr(w, bad("Mandatsreferenz und Unterschriftsdatum eines schon genutzten Mandats lassen sich nicht ändern – bei neuem Konto bitte ein neues Mandat anlegen"))
+			// Die Lastschriftdatei kennt keine Änderungsangaben (AmdmntInd): ein anderes Konto unter einem schon genutzten
+			// Mandat würde die Bank zurückweisen. Deshalb wie im Hinweis: neues Konto = neues Mandat.
+			if alt.ZuletztGenutzt != "" && (alt.Referenz != in.Referenz || alt.Unterschrieben != in.Unterschrieben || alt.IBAN != in.IBAN) {
+				writeErr(w, bad("Mandatsreferenz, Unterschriftsdatum und IBAN eines schon genutzten Mandats lassen sich nicht ändern – bei neuem Konto bitte ein neues Mandat anlegen"))
 				return
 			}
 			in.ID, in.ZuletztGenutzt = alt.ID, alt.ZuletztGenutzt
@@ -580,6 +582,7 @@ func (s *Store) bucheLastschriftLocked(l LastschriftLauf, x LastschriftPosten, r
 			if r.ID != x.RechnungID {
 				continue
 			}
+			vorher := zahlungsText(r)
 			bezahlt := round2(paidAmount(r) + betrag)
 			r.BezahltBetrag = nil
 			switch {
@@ -592,6 +595,16 @@ func (s *Store) bucheLastschriftLocked(l LastschriftLauf, x LastschriftPosten, r
 				if bezahlt != zuZahlen(r) { // nach Gutschriften, wie bei der Eingabe von Hand
 					r.BezahltBetrag = &bezahlt
 				}
+			}
+			// je Rechnung ins Änderungsprotokoll, wie beim Eintragen von Hand (Prüfspur der Kasse)
+			switch nachher := zahlungsText(r); {
+			case nachher == vorher:
+			case nachher == "":
+				s.audit("Zahlung entfernt (Rücklastschrift): Rechnung %s (vorher %s)", r.Nummer, vorher)
+			case vorher == "":
+				s.audit("Zahlung eingetragen (Lastschrift): Rechnung %s, %s", r.Nummer, nachher)
+			default:
+				s.audit("Zahlung geändert (Lastschrift): Rechnung %s, %s (vorher %s)", r.Nummer, nachher, vorher)
 			}
 		}
 		return

@@ -578,3 +578,37 @@ func TestFmtPreis(t *testing.T) {
 		}
 	}
 }
+
+// Sicherung zurückspielen: Admin- und Prüfer-Passwort bleiben die heutigen (sonst gälte nach einem Passwortwechsel
+// wieder das alte Passwort aus der Sicherung).
+func TestWiederherstellenBehaeltPasswoerter(t *testing.T) {
+	app, h := newTestApp(t)
+	app.st.mu.Lock()
+	app.st.d.Admin = AdminAuth{Salt: "00", Hash: "alt", Iter: 1}
+	app.st.snapshotBackup("mit-altem-passwort")
+	app.st.d.Admin = AdminAuth{Salt: "00", Hash: "neu", Iter: 1}
+	app.st.d.PruefAuth = AdminAuth{Salt: "00", Hash: "pruef-neu", Iter: 1}
+	app.st.d.AllesGeschuetzt = true
+	if err := app.st.saveLocked(); err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	for _, n := range app.st.sicherungsNamen() {
+		if strings.Contains(n, "mit-altem-passwort") {
+			name = n
+		}
+	}
+	app.st.mu.Unlock()
+	// angemeldet: Sitzung direkt anlegen (das Passwort hier ist kein echter Hash)
+	app.smu.Lock()
+	app.sessions["t"] = time.Now().Add(time.Hour)
+	app.smu.Unlock()
+	if rec := do(h, "POST", "/api/admin/sicherungen/wiederherstellen", map[string]string{"name": name}, &http.Cookie{Name: "ga_session", Value: "t"}); rec.Code != 200 {
+		t.Fatalf("wiederherstellen: %d %s", rec.Code, rec.Body)
+	}
+	app.st.mu.Lock()
+	defer app.st.mu.Unlock()
+	if app.st.d.Admin.Hash != "neu" || app.st.d.PruefAuth.Hash != "pruef-neu" || !app.st.d.AllesGeschuetzt {
+		t.Errorf("nach dem Zurückspielen: Admin %q, Prüfer %q, Schutz %v", app.st.d.Admin.Hash, app.st.d.PruefAuth.Hash, app.st.d.AllesGeschuetzt)
+	}
+}

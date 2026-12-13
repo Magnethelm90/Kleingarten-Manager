@@ -226,6 +226,9 @@ func (a *App) handleSicherungWiederherstellen(w http.ResponseWriter, r *http.Req
 		return
 	}
 	a.st.snapshotBackup("vor-Wiederherstellung")
+	// Passwörter und der Schutz gehören zur Installation, nicht zum Datenstand: sonst gälte nach einer Amtsübergabe mit
+	// neuem Passwort durch das Zurückspielen einer älteren Sicherung wieder das Passwort des Vorgängers
+	d.Admin, d.PruefAuth, d.AllesGeschuetzt = a.st.d.Admin, a.st.d.PruefAuth, a.st.d.AllesGeschuetzt
 	a.st.d = d
 	a.st.zweiteSicherungGeaendert() // die Sicherung kann einen anderen zweiten Ordner enthalten
 	a.st.ensureYear(d.Settings.Jahr)

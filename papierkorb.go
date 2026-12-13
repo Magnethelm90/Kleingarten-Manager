@@ -47,7 +47,7 @@ func (s *Store) papierkorbLegeLocked(art, titel, paechterID string, v any) strin
 	return id
 }
 
-// papierkorbAufraeumenLocked entfernt, was länger als 30 Tage liegt. Liefert true, wenn etwas entfernt wurde.
+// papierkorbAufraeumenLocked entfernt, was länger als 30 Tage liegt, und speichert. Liefert true, wenn etwas entfernt wurde.
 func (s *Store) papierkorbAufraeumenLocked(heute time.Time) bool {
 	grenze := heute.AddDate(0, 0, -papierkorbTage).Format("2006-01-02")
 	var neu, weg []PapierkorbEintrag
@@ -62,7 +62,10 @@ func (s *Store) papierkorbAufraeumenLocked(heute time.Time) bool {
 		return false
 	}
 	s.d.Papierkorb = neu
-	s.papierkorbDateienEntfernenLocked(weg)
+	// Dateien erst nach erfolgreichem Speichern löschen: scheitert es, kehren die Einträge zurück – ihre Dateien müssen da sein
+	if s.saveLocked() == nil {
+		s.papierkorbDateienEntfernenLocked(weg)
+	}
 	return true
 }
 
@@ -115,9 +118,7 @@ type papierkorbZeile struct {
 func (a *App) handlePapierkorb(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	heute := time.Now()
-	if a.st.papierkorbAufraeumenLocked(heute) {
-		_ = a.st.saveLocked()
-	}
+	a.st.papierkorbAufraeumenLocked(heute) // speichert selbst
 	out := []papierkorbZeile{}
 	for _, e := range a.st.d.Papierkorb {
 		rest := papierkorbTage + tageBis(heute, e.GeloeschtAm)
@@ -203,8 +204,12 @@ func (a *App) handlePapierkorbLeeren(w http.ResponseWriter, r *http.Request) {
 	n := len(a.st.d.Papierkorb)
 	weg := a.st.d.Papierkorb
 	a.st.d.Papierkorb = nil
-	a.st.papierkorbDateienEntfernenLocked(weg)
-	a.st.fotosAufraeumenLocked()
 	a.st.audit("Papierkorb geleert (%d Einträge)", n)
-	a.speichernUndAntworten(w, map[string]int{"entfernt": n})
+	if err := a.st.saveLocked(); err != nil {
+		writeErr(w, err) // die Einträge sind zurück, also bleiben auch ihre Dateien
+		return
+	}
+	a.st.papierkorbDateienEntfernenLocked(weg) // erst jetzt: sonst zeigten zurückgeholte Einträge ins Leere
+	a.st.fotosAufraeumenLocked()
+	writeJSON(w, 200, map[string]int{"entfernt": n})
 }
