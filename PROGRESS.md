@@ -1,11 +1,14 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 12.12.2026 · Version 1.6.2 im Code (PR nach `main` offen; Release `v1.6.2` legt der Nutzer an; `v1.6.1` veröffentlicht) · Branch `claude/github-improvements-pi59o5`
+Stand: 12.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Version 1.6.2 vorbereitet (Fehlersuche im gesamten Code, zwei Runden); Pull Request nach `main` angelegt.
+- Online-Demo im Browser (GitHub Pages): fertig auf dem Branch, lokal getestet; Veröffentlichung braucht PR nach `main` und Pages-Quelle »GitHub Actions«.
 
 ## Zuletzt erledigt
+- Online-Demo: das echte Programm als WebAssembly mit Beispieldaten im Browser (`start_wasm.go`, `start_desktop.go`, `demo/demo-fs.js`, `demo/sw.js`, `demo/demo-start.js`, `scripts/demo-bauen.sh`, `.github/workflows/pages.yml`, CI baut die Demo mit). `main.go`: `main()` → `desktopMain()`; `api.go`: `programmBeenden`. Projektseite und README verlinken die Demo.
+  - Getestet unter `/Kleingarten-Manager/demo/` mit Chromium: 50 Seiten bei 1366 px und 390 px ohne Auffälligkeit, Rechnungen ausstellen, PDF-Vorschau über den Service Worker, Excel-Download, Zahlung buchen, Neuladen setzt zurück, »Beenden« ausgeblendet. Firefox und Safari nicht getestet (nur Chromium vorhanden).
+- Release `v1.6.2` veröffentlicht (PR #17, Go 1.26.12 wegen fünf Sicherheitslücken), `.exe` und Mac-Zip angehängt.
 - Fehlersuche im gesamten Code (12.12.2026), gefundene und behobene Fehler:
   - Absturz beim Wiederherstellen eines Beschlusses ohne Datum (`beschlussNummerLocked`, `verwaltung.go`), gefunden vom Zufallstest (Seed 108).
   - Abgleich übernahm Termine, Beschlüsse, Mängel und Spenden ungeprüft (Quelle des Absturzes), Mängel auch zu gelöschten Personen. Jetzt `cleanXxx` wie bei der Eingabe; `cleanBeschluss` neu (`abgleich.go`, `verwaltung.go`).
@@ -33,5 +36,5 @@ Stand: 12.12.2026 · Version 1.6.2 im Code (PR nach `main` offen; Release `v1.6.
 - Tags pushen und Releases bearbeiten ist aus der Sitzung gesperrt (403); Releases und ihren Text legt der Nutzer an.
 
 ## Nächster Schritt
-- PR mergen (Nutzer), dann Release `v1.6.2` auf `main` veröffentlichen; den Release-Text gibt es im Chat zum Einfügen.
+- Nutzer: unter Settings → Pages die Quelle auf »GitHub Actions« stellen; dann PR nach `main` (Demo + Workflow), danach baut `pages.yml` Projektseite und Demo.
 - Optional: Das Cockpit-Ziel »Schwund« soll `kb-schwund` öffnen (`zielOeffnen()`).

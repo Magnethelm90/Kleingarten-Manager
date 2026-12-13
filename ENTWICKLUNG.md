@@ -61,6 +61,25 @@ Bei jedem Push auf `main` und bei jedem Pull Request prüft GitHub Actions:
 Lokal reicht meist `go vet ./... && go test ./...`. Für die Eingabeprüfung gibt es zusätzlich Fuzz-Tests, z. B.
 `go test -run '^$' -fuzz FuzzTerminKalenderUndAushang -fuzztime 30s`.
 
+## Online-Demo
+
+Unter [magnethelm90.github.io/Kleingarten-Manager/demo/](https://magnethelm90.github.io/Kleingarten-Manager/demo/)
+läuft das echte Programm im Browser, mit einem erfundenen Verein:
+
+- Das Go-Programm wird als WebAssembly gebaut (`GOOS=js GOARCH=wasm`, Einstieg `start_wasm.go`) und lädt beim
+  Start die Beispieldaten.
+- `demo/demo-fs.js` stellt ein Dateisystem im Arbeitsspeicher bereit; nichts verlässt den Browser, Neuladen
+  setzt alles zurück.
+- `demo/sw.js` (Service Worker) fängt alle Anfragen an `api/…` ab, auch Vorschau-Rahmen, Bilder und Downloads,
+  und reicht sie an das Programm im Tab weiter (`demo/demo-start.js`).
+- `scripts/demo-bauen.sh ZIEL` baut alles zusammen. Die Oberfläche aus `web/` bleibt unverändert; nur absolute
+  Adressen (`/api/…`, `/bilder/…`) werden relativ, weil die Demo in einem Unterordner liegt.
+
+Der Workflow `.github/workflows/pages.yml` baut Projektseite (`docs/`) und Demo bei jedem Push auf `main` und
+veröffentlicht beides. Dafür muss unter *Settings → Pages* die Quelle **GitHub Actions** eingestellt sein.
+Lokal ausprobieren: `scripts/demo-bauen.sh _site/demo`, dann `cd _site && python3 -m http.server` und
+`http://localhost:8000/demo/` öffnen (Service Worker brauchen `localhost` oder HTTPS).
+
 ## Neue Version veröffentlichen
 
 Versionsnummern werden fortlaufend vergeben (1.5, 1.5.1, 1.6, 1.6.1, …); die Update-Prüfung vergleicht sie Stelle für Stelle.

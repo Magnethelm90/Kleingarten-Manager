@@ -1815,12 +1815,15 @@ func (a *App) handleTutorial(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+// programmBeenden beendet das Programm; die Online-Demo im Browser ersetzt es, damit »Beenden« sie nicht abschießt.
+var programmBeenden = func() { os.Exit(0) }
+
 func (a *App) handleQuit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	go func() {
 		time.Sleep(300 * time.Millisecond)
 		a.st.sperreFreigeben()
-		os.Exit(0)
+		programmBeenden()
 	}()
 }
 
