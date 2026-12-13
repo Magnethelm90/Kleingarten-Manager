@@ -316,6 +316,9 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			continue
 		}
 		x.ID, x.PaechterID, x.BestaetigtAm, x.Bereinigt = id, pid, bestaetigt, false
+		if j := s.d.Jahre[yearKey(x.Jahr)]; j == nil || j.Abgeschlossen {
+			x.Jahr = s.d.Settings.Jahr // wie bei der Eingabe von Hand: Kasse des laufenden Jahres
+		}
 		nS++
 		haveS[x.ID] = true
 		if anwenden {

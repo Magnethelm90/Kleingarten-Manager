@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -117,7 +116,7 @@ func (a *App) handleStundenBuchen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bucheStunden(j, p.ID, round2(in.Stunden))
-	a.st.audit("Arbeitsstunden nachgetragen: Garten %s, %s h (%d)", p.Gartennr, strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", in.Stunden), "0"), "."), in.Jahr)
+	a.st.audit("Arbeitsstunden nachgetragen: Garten %s, %s h (%d)", p.Gartennr, fmtFlex(in.Stunden), in.Jahr) // deutsche Schreibweise wie überall im Protokoll
 	a.speichernUndAntworten(w, map[string]bool{"ok": true})
 }
 

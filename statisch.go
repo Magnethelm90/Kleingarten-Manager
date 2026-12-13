@@ -19,6 +19,15 @@ import (
 // und sonst die komprimierte Fassung (app.js: ~490 KB → ~110 KB). Die Dateien sind fest ins Programm eingebettet,
 // der Zwischenspeicher bleibt deshalb immer gültig.
 
+// festeTypen: Unter Windows liest Go die Dateitypen aus der Registry, die auf manchen Rechnern falsch eingetragen
+// ist (z. B. .js als text/plain). Mit »nosniff« würde der Browser die Oberfläche dann nicht ausführen.
+var festeTypen = map[string]string{
+	".js":   "text/javascript; charset=utf-8",
+	".css":  "text/css; charset=utf-8",
+	".html": "text/html; charset=utf-8",
+	".svg":  "image/svg+xml",
+}
+
 type statischeDatei struct {
 	typ, etag string
 	roh, gz   []byte
@@ -46,7 +55,10 @@ func (s *statischerServer) laden(name string) *statischeDatei {
 		return nil // Fehlendes nicht merken: sonst wüchse der Speicher mit jeder ausgedachten Adresse
 	}
 	sum := sha256.Sum256(roh)
-	d := &statischeDatei{roh: roh, etag: `"` + hex.EncodeToString(sum[:10]) + `"`, typ: mime.TypeByExtension(path.Ext(name))}
+	d := &statischeDatei{roh: roh, etag: `"` + hex.EncodeToString(sum[:10]) + `"`, typ: festeTypen[path.Ext(name)]}
+	if d.typ == "" {
+		d.typ = mime.TypeByExtension(path.Ext(name))
+	}
 	if d.typ == "" {
 		d.typ = "application/octet-stream"
 	}
