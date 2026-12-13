@@ -1,32 +1,28 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 12.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht) · Branch `claude/github-improvements-pi59o5`
+Stand: 13.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht; Änderungen für 1.6.3 vorbereitet) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Online-Demo live unter https://magnethelm90.github.io/Kleingarten-Manager/demo/ (PR #18 gemergt, `c6b3913`).
+- Fehlersuche im gesamten Projekt mit neuen, dauerhaften Prüfhelfern (Commit `14f006a`).
 
 ## Zuletzt erledigt
-- Online-Demo veröffentlicht und live getestet: 50 Seiten ohne Auffälligkeit, PDF, Excel, Zahlung, Neuladen setzt zurück. GitHub Pages liefert `km.wasm` gepackt aus (5,4 MB).
-- Online-Demo: das echte Programm als WebAssembly mit Beispieldaten im Browser (`start_wasm.go`, `start_desktop.go`, `demo/demo-fs.js`, `demo/sw.js`, `demo/demo-start.js`, `scripts/demo-bauen.sh`, `.github/workflows/pages.yml`, CI baut die Demo mit). `main.go`: `main()` → `desktopMain()`; `api.go`: `programmBeenden`. Projektseite und README verlinken die Demo.
-  - Getestet unter `/Kleingarten-Manager/demo/` mit Chromium: 50 Seiten bei 1366 px und 390 px ohne Auffälligkeit, Rechnungen ausstellen, PDF-Vorschau über den Service Worker, Excel-Download, Zahlung buchen, Neuladen setzt zurück, »Beenden« ausgeblendet. Firefox und Safari nicht getestet (nur Chromium vorhanden).
-- Release `v1.6.2` veröffentlicht (PR #17, Go 1.26.12 wegen fünf Sicherheitslücken), `.exe` und Mac-Zip angehängt.
-- Fehlersuche im gesamten Code (12.12.2026), gefundene und behobene Fehler:
-  - Absturz beim Wiederherstellen eines Beschlusses ohne Datum (`beschlussNummerLocked`, `verwaltung.go`), gefunden vom Zufallstest (Seed 108).
-  - Abgleich übernahm Termine, Beschlüsse, Mängel und Spenden ungeprüft (Quelle des Absturzes), Mängel auch zu gelöschten Personen. Jetzt `cleanXxx` wie bei der Eingabe; `cleanBeschluss` neu (`abgleich.go`, `verwaltung.go`).
-  - Kalenderexport und Einsatzstunden mit kaputten Terminen aus älteren Daten abgesichert (`termine.go`, `einsatz.go`).
-  - Barkasse nahm Buchungen aus anderen Jahren an; Ausgaben- und Barkassen-Dialog schlugen immer das heutige Datum vor, auch für ein früheres Jahr. Jetzt `datumImJahr`, Rückfrage bei Ausgaben, Prüfung im Server (`barkasse.go`, `web/zahlungen.js`, `web/admin.js`).
-  - Pachtobergrenze: Division durch 0 bei winziger ortsüblicher Pacht, die Seite blieb leer (`pachtgrenze.go`). `writeJSON` meldet nicht darstellbare Antworten jetzt als Fehler (`api.go`).
-  - Kündigungsregel nahm den 29.02. als jährlichen Stichtag an (`kuendigung.go`).
-  - Zahlen in Berichts-PDFs zeigten »-0« und keinen Tausenderpunkt (`berichte_pdf.go`, `ehrenamt.go`).
-- Zweite Runde (12.12.2026):
-  - Scheitert das Speichern, blieb die Änderung im Speicher sichtbar (z. B. Pächter umbenannt, obwohl nichts in der Datei stand). Jetzt kehrt `saveLocked` zum zuletzt gespeicherten Stand zurück (`store.go`).
-  - Rücknahme einer Gutschrift ließ einen nicht mehr passenden Ratenplan stehen (`gutschrift.go`); Hinweis in der Oberfläche (`web/zahlungen.js`).
-  - Kalenderdatei, Excel »Zahlungen« und Beitragsübersicht zeigten trotz Ratenplan das allgemeine Zahlungsziel (`rechnungen.go`, `beitragskonto.go`).
-  - Ablauftest über einen Jahreswechsel: alle Leserouten für altes und neues Jahr und leeren Bestand; Browser: 100 Seitenaufrufe (beide Jahre, beide Breiten) ohne Befund.
-- Ohne Befund: nilness, errcheck, gosec (nur gewollte Cookie- und Pfad-Hinweise), alle Divisionen, Sperren beim Datenzugriff, Server-Felder bei Änderungen, Pächter-Import, SEPA-Datei, Datenschutz-Löschung, Zahlenfelder im Frontend.
-- Go-Dateien: neu `fehlersuche_test.go`; geändert `abgleich.go`, `api.go`, `barkasse.go`, `beitragskonto.go`, `berichte_pdf.go`, `ehrenamt.go`, `einsatz.go`, `gutschrift.go`, `kuendigung.go`, `pachtgrenze.go`, `rechnungen.go`, `store.go`, `termine.go`, `verwaltung.go`.
-- Geprüft: `go vet`, `staticcheck`, `go test ./...`, `go test -race ./...`, Zufallstest mit 13 Seeds (je 120 Durchläufe), ESLint; Browser: Ausgaben- und Barkassen-Dialog bei 1366 px und 390 px.
-- Davor: v1.6.1 veröffentlicht (PR #16, Squash `b9a9cc1`): Prüfspur der Kasse, Korrekturen bei Gutschriften und Zahlungen, Sicherheitsdurchsicht. Einzelheiten im `git log` und in `FEATURES.md`.
+- Neue Prüfhelfer:
+  - `fallen_test.go` (läuft bei jedem `go test`): liest den Quelltext mit go/ast + go/types und meldet Datenzugriff ohne `a.st.mu` (Handler, Goroutinen, auch Handler-Fabriken mit Funktionsliteral), Verklemmung (Sperre unter Sperre), `time.Sleep`/PBKDF2 unter Sperre, `AddDate` mit Monaten/Jahren, Feld-Textausschnitte ohne `len`/`…gueltig`/`parse…`, PDF ohne `pdfBytes`, `Content-Disposition` ohne `dateiKopf`. Mit absichtlich eingebauten Fehlern geprüft: alle Regeln schlagen an.
+  - `apifuzz_test.go`: Zufallstest auch mit 1e300, ±1.7e308, 5e-324, MaxInt64/MinInt64.
+  - `scripts/oberflaeche-pruefen.cjs`: Playwright-Durchlauf aller Seiten, Reiter und Filter (35 Seiten je Breite mit Beispieldaten, 25 mit `--leer`), Vorjahr, 1366/390 px; meldet null/NaN/undefined/Infinity, JS-/Konsolenfehler, HTTP 400/5xx, zu breite Seiten; `--bild` für Fotos.
+- Gefundene und behobene Fehler:
+  - `handleZaehlerMail` las Brieftexte ohne Datensperre (`erinnerung.go`).
+  - Kassenprüfung: Kontostand ±1.7e308 → `round2` unendlich → »Interner Fehler« (Zufallstest, Seed 1); jetzt `validNum(math.Abs(x))` (`pruefung.go`).
+  - Kontoauszug-CSV: riesige Beträge wurden übernommen (bis »unendlich«); jetzt übersprungen (`kontoauszug.go`).
+  - Jahresfristen vom 29.02. endeten am 01.03.: Amtszeit nach Wahl (`wahl.go`), Bescheid zur Gemeinnützigkeit (`aufgaben.go`, `spenden.go`, `vereinsakte.go`), Warteliste (`warteliste.go`); alle über `monateDazu(t, 12*n)`.
+  - Bescheid zur Gemeinnützigkeit galt am Jahrestag nur bis Mitternacht des Vortags (Vergleich mit Uhrzeit); jetzt tagesgenau (`spenden.go`).
+  - »Frühere Amtsinhaber« machte die Seite am Handy 495 px breit; Tabelle jetzt in `tablewrap` (`web/verwaltung.js`).
+  - Übrige `AddDate`-Stellen auf `monateDazu` bzw. `time.Date(…, m+1, 0)` umgestellt, damit `fallen_test.go` ohne Ausnahmen auskommt (`sepa.go`, `terminserie.go`, `vereinsmappe.go`, `brieftexte.go`, `planer_hinweise.go`, `demo.go`).
+- Regressionstests: `TestJahresfristAmSchalttag`, `TestBescheidGiltBisZumJahrestag`, `TestRiesigeBetraege` (`fehlersuche_test.go`); schlagen mit altem Code fehl.
+- `NEUERUNGEN` mit Eintrag `1.6.3` (erscheint erst bei Versionswechsel), `FEATURES.md`, `ENTWICKLUNG.md` (Prüfhelfer), `CLAUDE.md` (Helfer, `monateDazu` für Jahre, tagesgenaue Fristen, `validNum`).
+- Go-Dateien: neu `fallen_test.go`; geändert `apifuzz_test.go`, `aufgaben.go`, `brieftexte.go`, `demo.go`, `erinnerung.go`, `fehlersuche_test.go`, `kontoauszug.go`, `planer_hinweise.go`, `pruefung.go`, `sepa.go`, `spenden.go`, `terminserie.go`, `vereinsakte.go`, `vereinsmappe.go`, `wahl.go`, `warteliste.go`. Außerdem `web/start.js`, `web/verwaltung.js`, `scripts/oberflaeche-pruefen.cjs` (neu).
+- Geprüft und ohne Befund: `gofmt`, `go vet` (auch wasm), `go test ./...`, `go test -race ./...`, staticcheck (auch wasm: nur erwartete Desktop-Funktionen ungenutzt), deadcode (nur `externalURLAllowed`), govulncheck, errcheck/nilness/shadow (nur gewollte Fälle), ESLint 9 über `web/*.js`, 3D-Lageplan, Demo-Skripte, Handy-Ableseseite und den neuen Helfer; Zufallstest Seeds 1–10 (60 bzw. 150 Runden); Demo-Bau; Browser-Durchlauf mit und ohne Beispieldaten.
+- Davor (12.12.2026): Online-Demo veröffentlicht (PR #18), v1.6.2 und zwei Runden Fehlersuche – Einzelheiten im `git log`.
 
 ## Offene Bugs / Fehlgeschlagene Tests
 - Keine Compiler-Fehler, keine fehlschlagenden Tests.
@@ -34,8 +30,11 @@ Stand: 12.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht) · Branch 
 - Die Cockpit-Warnung »Wasserschwund« öffnet die eingeklappte Karte `kb-schwund` nicht selbst.
 - Der Lageplan ist am Handy breiter als der Bildschirm (gewollt). Der Klick-Zufallstest öffnet das Handy-Menü nicht.
 - Scheitert das Speichern nach dem Schreiben einer Datei (Beleg, Foto, Rechnungs-PDF), bleibt die Datei als Waise im Datenordner liegen (harmlos).
+- `fallen_test.go` prüft die Typen über den Quellimporter: Er braucht die Go-Module (wie `go test` ohnehin) und prüft immer den Linux-Stand der Dateien (Windows/macOS/wasm-Dateien nicht).
+- Sieben Animationen in `web/style.css` nutzen `both` (Erfolgs-Toast, Einführungsfolien); dort gewollt, weil der Endzustand (ausgeblendet) bleiben soll.
 - Tags pushen und Releases bearbeiten ist aus der Sitzung gesperrt (403); Releases und ihren Text legt der Nutzer an.
 
 ## Nächster Schritt
-- Beim nächsten Push auf `main` prüfen, dass nur noch der Workflow »Projektseite und Online-Demo« veröffentlicht. Läuft zusätzlich »pages build and deployment«, steht die Pages-Quelle noch auf »Branch«, und die alte Veröffentlichung kann die Demo überschreiben.
+- Auf Wunsch des Nutzers: Version 1.6.3 (`appVersion` in `api.go`) und Release; `NEUERUNGEN`-Eintrag liegt bereit.
+- Beim nächsten Push auf `main` prüfen, dass nur noch der Workflow »Projektseite und Online-Demo« veröffentlicht (sonst Pages-Quelle von »Branch« auf »GitHub Actions« stellen).
 - Optional: Das Cockpit-Ziel »Schwund« soll `kb-schwund` öffnen (`zielOeffnen()`).
