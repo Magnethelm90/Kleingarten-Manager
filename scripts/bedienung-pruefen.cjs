@@ -259,6 +259,44 @@ fall('Zahlungen: Ratenplan und Lastschrift werden nicht wie gewöhnliche Rückst
   assert(zeilen.some((z) => !z[0] && /per Lastschrift eingezogen/.test(z[1])), 'Lastschrift nicht erklärt');
 });
 
+fall('Mahnung fragt nach, wenn per Lastschrift eingezogen wird', async (p) => {
+  await geh(p, { tab: 'zahlungen' });
+  await p.evaluate(async () => {
+    if (!(S.state.archive || []).some((e) => e.status === 'gueltig')) { await api('POST', '/api/invoices/issue', {}); await reload(); }
+    const [a, b] = S.state.archive.filter((e) => e.status === 'gueltig' && e.gesamt > 100 && payOpen(e) === payTotal(e));
+    a.einzug = true; window.namen = [a.name, b.name];
+    mahnungErzeugen([a.id, b.id]);
+  });
+  await p.waitForSelector('dialog[open]');
+  const text = await p.locator('dialog[open]').innerText();
+  assert(/Lastschrift statt Mahnung/.test(text) && text.includes(await p.evaluate(() => window.namen[0])), `Nachfrage fehlt: ${text}`);
+  await knopf(p, 'Ohne Lastschrift mahnen (1)').click();
+  await warte(p, () => /Es entstehen: 1 ×/.test((document.querySelector('dialog[open]') || {}).innerText || ''));
+});
+
+fall('Lastschrift-Lauf: Rechnung mit Bitte um Überweisung nur nach Bestätigung', async (p) => {
+  await p.evaluate(async () => {
+    if (!(S.state.archive || []).some((e) => e.status === 'gueltig')) { await api('POST', '/api/invoices/issue', {}); await reload(); }
+    await api('PUT', '/api/admin/settings', { ...S.state.settings, iban: 'DE89370400440532013000' });
+    await api('PUT', '/api/admin/sepa/einstellungen', { glaeubigerId: 'DE98ZZZ09999999999', faelligkeitstag: 1 });
+    const e = S.state.archive.find((x) => x.status === 'gueltig' && x.gesamt > 100 && payOpen(x) === payTotal(x) && !(x.mahnungen || []).length);
+    await api('POST', '/api/admin/sepa/mandate', { paechterId: S.state.paechter.find((x) => x.mitgliedsnr === e.mitgliedsnr).id, iban: 'DE02120300000000202051', unterschrieben: todayIso(), monatsbetrag: 0, rechnungen: true });
+    await reload(); S.sepaArt = 'rechnungen'; window.nr = e.nummer;
+  });
+  await geh(p, { admin: 'sepa' });
+  await p.locator('main button', { hasText: /^Vorschau$/ }).click();
+  await p.waitForSelector('text=Noch nicht dabei');
+  assert((await p.locator('main').innerText()).includes('bitte überweisen'), 'Grund fehlt');
+  gleich(await p.locator('main button', { hasText: 'Lauf erstellen' }).count(), 0, 'Lauf ohne Bestätigung möglich');
+  await p.locator('label', { hasText: 'Auch Rechnungen einziehen' }).locator('input').click();
+  await p.waitForSelector('main button:has-text("Lauf erstellen")');
+  if (process.env.KM_BILD) await p.screenshot({ path: process.env.KM_BILD });
+  await p.locator('main button', { hasText: 'Lauf erstellen' }).click();
+  await knopf(p, 'Erstellen').click();
+  await warte(p, () => S.state.archive.some((x) => x.nummer === window.nr && x.status === 'gueltig' && x.bezahltAm));
+  gleich(await p.evaluate(() => S.sepaAuch), false, 'Bestätigung gilt nur für einen Lauf');
+});
+
 // Ab hier mit zwei Jahren (macht den Jahreswechsel; deshalb am Ende)
 const jahreswechsel = (p) => p.evaluate(async () => { if (S.state.years.length < 2) { await api('POST', '/api/admin/jahreswechsel'); S.year = null; await reload(); } });
 

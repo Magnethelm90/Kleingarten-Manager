@@ -74,7 +74,13 @@ func rechnungsMail(r *Rechnung, e *Einzug) (betreff, text string) {
 		}
 		switch {
 		case len(r.Ratenplan) > 0: // vereinbarter Ratenplan: die nächste offene Rate, nicht das allgemeine Zahlungsziel
-			fmt.Fprintf(&b, "Wie vereinbart zahlen Sie in Raten; noch offen sind %s, die nächste Rate ist am %s fällig. Bitte auf folgendes Konto:\n", fmtEUR(offen), germanDate(faelligAm(r)))
+			b.WriteString("Wie vereinbart zahlen Sie in Raten. ")
+			if f := faelligerBetrag(r, time.Now().Format("2006-01-02")); f > 0.004 {
+				fmt.Fprintf(&b, "Überfällig sind %s (seit dem %s), insgesamt noch offen %s. Bitte auf folgendes Konto:\n", fmtEUR(f), germanDate(faelligAm(r)), fmtEUR(offen))
+			} else {
+				_, rate := naechsteRate(r)
+				fmt.Fprintf(&b, "Die nächste Rate von %s ist am %s fällig, insgesamt sind noch %s offen. Bitte auf folgendes Konto:\n", fmtEUR(rate), germanDate(faelligAm(r)), fmtEUR(offen))
+			}
 		case r.BezahltAm != "" && offen > 0.004:
 			fmt.Fprintf(&b, "Bisher sind %s eingegangen. Bitte überweisen Sie den Rest von %s bis zum %s auf folgendes Konto:\n", fmtEUR(paidAmount(r)), fmtEUR(offen), germanDate(s.Zahlungsziel))
 		default:

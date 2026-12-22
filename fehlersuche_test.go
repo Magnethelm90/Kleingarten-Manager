@@ -453,7 +453,7 @@ func TestRechnungsMailRatenUndTeilzahlung(t *testing.T) {
 	}
 	r.Ratenplan = []Rate{{Faellig: "2026-03-01", Betrag: 100}, {Faellig: "2026-04-01", Betrag: 200}}
 	_, text = rechnungsMail(r, nil)
-	if !strings.Contains(text, "noch offen sind 200,00 €, die nächste Rate ist am 01.04.2026") {
+	if !strings.Contains(text, "Überfällig sind 200,00 € (seit dem 01.04.2026), insgesamt noch offen 200,00 €") {
 		t.Errorf("Ratenplan: %s", text)
 	}
 }

@@ -23,6 +23,12 @@ func TestGlaeubigerIDUndSepaText(t *testing.T) {
 	if got := sepaText("Jürgen Groß & Söhne <x>", 70); got != "Juergen Gross + Soehne x" {
 		t.Errorf("sepaText: %q", got)
 	}
+	for ein, soll := range map[string]string{"Yılmaz": "Yilmaz", "İpek Şahin-Çağlar": "Ipek Sahin-Caglar", "Łukasz Wójcik": "Lukasz Wojcik", "Dvořák": "Dvorak",
+		"René D’Angelo": "Rene D'Angelo", "Mu\u0308ller, Rene\u0301": "Mueller, Rene", "Иван 😀 X": "X"} {
+		if got := sepaText(ein, 70); got != soll {
+			t.Errorf("sepaText(%q) = %q statt %q", ein, got, soll)
+		}
+	}
 	if got := sepaID("M 1-03/ä", 35); got != "M1-03/ae" {
 		t.Errorf("sepaID: %q", got)
 	}

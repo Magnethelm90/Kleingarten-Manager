@@ -36,6 +36,22 @@ func faelligAm(r *Rechnung) string {
 	return r.Ratenplan[len(r.Ratenplan)-1].Faellig
 }
 
+// naechsteRate: Nummer der ersten noch nicht gedeckten Rate (ab 1) und was dafür noch fehlt. Ohne Plan oder wenn nichts
+// mehr offen ist: 0, 0.
+func naechsteRate(r *Rechnung) (int, float64) {
+	offen, summe := openAmount(r), 0.0
+	if offen <= 0.004 {
+		return 0, 0
+	}
+	for i, ra := range r.Ratenplan {
+		summe += ra.Betrag
+		if fehlt := round2(summe - paidAmount(r)); fehlt > 0.004 {
+			return i + 1, min(offen, fehlt)
+		}
+	}
+	return 0, 0
+}
+
 // faelligerBetrag ist, was an diesem Tag überfällig ist: ohne Plan der offene Betrag, mit Plan nur die Raten, deren
 // Termin vorbei ist, abzüglich der Zahlungen. Spätere Raten sind noch nicht geschuldet.
 func faelligerBetrag(r *Rechnung, heute string) float64 {

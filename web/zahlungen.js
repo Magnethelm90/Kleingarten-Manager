@@ -125,7 +125,7 @@ function ratenHinweis(e) {
   const gezahlt = payPaid(e);
   let summe = 0, nr = rs.length;
   for (let i = 0; i < rs.length; i++) { summe += rs[i].betrag; if (summe > gezahlt + 0.005) { nr = i + 1; break; } }
-  return h('div', { class: 'hint', title: 'Ratenplan' }, `Rate ${nr} von ${rs.length}`);
+  return h('div', { class: 'hint', title: 'Ratenplan' }, `Rate ${nr} von ${rs.length}: ${eur(Math.min(payOpen(e), Math.round((summe - gezahlt) * 100) / 100))}`);
 }
 function monatPlus(iso, n) {
   const [j, m, t] = iso.split('-').map(Number);
@@ -271,6 +271,19 @@ async function mahnVorschlag(ueberfaellig) {
 async function mahnungErzeugen(ids) {
   if (!ids.length) { toast('Bitte mindestens eine offene Rechnung auswählen.', 'err'); return; }
   const archiv = new Map((S.state.archive || []).map((e) => [e.id, e]));
+  // Wer per Lastschrift zahlt, soll nicht überweisen: vor dem Mahnen nachfragen
+  let trotzLastschrift = false;
+  const einzug = ids.filter((id) => archiv.get(id) && archiv.get(id).einzug);
+  if (einzug.length) {
+    const rest = ids.filter((id) => !einzug.includes(id));
+    const wahl = await modal('Lastschrift statt Mahnung?', h('div', null,
+      h('p', null, h('b', null, einzug.map((id) => archiv.get(id).name).join(', '))),
+      h('p', null, `${einzug.length === 1 ? 'Diese Rechnung wird' : 'Diese Rechnungen werden'} per Lastschrift eingezogen. Eine Mahnung bittet um Überweisung, dann kommt das Geld vielleicht doppelt.`),
+      h('p', { class: 'hint' }, 'Mahnst du trotzdem und vermerkst es, zieht das Programm nur noch ein, wenn du es beim Lastschrift-Lauf bestätigst.')),
+    [{ label: 'Abbrechen', value: '' }, { label: 'Trotzdem mahnen', cls: rest.length ? '' : 'danger', value: 'alle' }, rest.length ? { label: `Ohne Lastschrift mahnen (${rest.length})`, cls: 'primary', value: 'rest' } : null]);
+    if (!wahl) return;
+    if (wahl === 'rest') ids = rest; else trotzLastschrift = true;
+  }
   const stufen = [0, 0, 0, 0];
   for (const id of ids) { const e = archiv.get(id); stufen[Math.min(((e && e.mahnungen) ? e.mahnungen.length : 0) + 1, 3)]++; }
   const frist = h('input', { type: 'date', value: isoInTagen(14) });
@@ -282,7 +295,7 @@ async function mahnungErzeugen(ids) {
     h('label', { class: 'inline' }, vermerken, ' Als verschickt vermerken (nächste Stufe, Erinnerung im Cockpit)')),
   [{ label: 'Abbrechen', value: false }, { label: 'Erzeugen', cls: 'primary', value: true }]))) return;
   try {
-    const r = await fetch('/api/admin/mahnung', { method: 'POST', headers: { 'X-GA-Request': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, frist: frist.value, vermerken: vermerken.checked }) });
+    const r = await fetch('/api/admin/mahnung', { method: 'POST', headers: { 'X-GA-Request': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, frist: frist.value, vermerken: vermerken.checked, trotzLastschrift }) });
     if (!r.ok) { const d = await r.json().catch(() => null); throw Object.assign(new Error((d && d.error) || `Fehler ${r.status}`), { status: r.status }); }
     const blob = await r.blob();
     const url = URL.createObjectURL(blob);

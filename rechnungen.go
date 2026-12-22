@@ -587,6 +587,8 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 		IDs       []string `json:"ids"`
 		Frist     string   `json:"frist"`     // bis wann gezahlt werden soll; leer = 14 Tage ab heute
 		Vermerken bool     `json:"vermerken"` // Mahnung als verschickt vermerken (nächste Stufe, Cockpit)
+		// auch Rechnungen mahnen, die per Lastschrift eingezogen werden (die Oberfläche fragt vorher nach)
+		TrotzLastschrift bool `json:"trotzLastschrift"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeErr(w, err)
@@ -610,6 +612,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	var jobs []mahnJob
 	schon := map[string]bool{}
 	ohneRate := 0
+	var einziehen []string
 	a.st.mu.Lock()
 	for _, id := range in.IDs {
 		if schon[id] {
@@ -630,6 +633,10 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 				ohneRate++ // Ratenplan: noch keine Rate überfällig
 				continue
 			}
+			if !in.TrotzLastschrift && a.st.rechnungsEinzugLocked(x, time.Now()) != nil {
+				einziehen = append(einziehen, x.Nummer)
+				continue
+			}
 			// Bankverbindung und Rechnungsdaten wie ausgestellt, die Brieftexte aber von heute (die Mahnung entsteht jetzt)
 			set := x.Settings
 			set.Brieftexte = a.st.d.Settings.Brieftexte
@@ -637,6 +644,10 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.st.mu.Unlock()
+	if len(einziehen) > 0 { // nicht stillschweigend weglassen: der Vorstand soll es wissen
+		writeErr(w, bad(fmt.Sprintf("Per Lastschrift eingezogen wird: %s. Eine Mahnung würde um Überweisung bitten – bitte einziehen oder das Mahnen ausdrücklich bestätigen", strings.Join(einziehen, ", "))))
+		return
+	}
 	if len(jobs) == 0 && ohneRate > 0 {
 		writeErr(w, bad("Nach dem Ratenplan ist noch keine Rate überfällig – es gibt nichts zu mahnen"))
 		return
@@ -755,12 +766,17 @@ func (a *App) handleICSExport(w http.ResponseWriter, r *http.Request) {
 		if due == "" {
 			continue
 		}
+		titel, was, betrag := "Zahlungsziel", "", openAmount(x)
+		if nr, rate := naechsteRate(x); nr > 0 {
+			titel, betrag = fmt.Sprintf("Rate %d von %d", nr, len(x.Ratenplan)), rate
+			was = fmt.Sprintf(", Rate %s", fmtEUR(rate))
+		}
 		b.WriteString("BEGIN:VEVENT\r\n")
 		fmt.Fprintf(&b, "UID:%s@%s\r\n", icsUID(x.ID), appID)
 		fmt.Fprintf(&b, "DTSTAMP:%s\r\n", now)
 		fmt.Fprintf(&b, "DTSTART;VALUE=DATE:%s\r\n", due)
-		fmt.Fprintf(&b, "SUMMARY:%s\r\n", icsEscape(fmt.Sprintf("Zahlungsziel %s %s (%s)", x.Paechter.Mitgliedsnr, x.Paechter.Name, fmtEUR(openAmount(x)))))
-		fmt.Fprintf(&b, "DESCRIPTION:%s\r\n", icsEscape(fmt.Sprintf("Rechnung %s, offener Betrag %s", x.Nummer, fmtEUR(openAmount(x)))))
+		fmt.Fprintf(&b, "SUMMARY:%s\r\n", icsEscape(fmt.Sprintf("%s %s %s (%s)", titel, x.Paechter.Mitgliedsnr, x.Paechter.Name, fmtEUR(betrag))))
+		fmt.Fprintf(&b, "DESCRIPTION:%s\r\n", icsEscape(fmt.Sprintf("Rechnung %s%s, offener Betrag %s", x.Nummer, was, fmtEUR(openAmount(x)))))
 		b.WriteString("END:VEVENT\r\n")
 	}
 	b.WriteString("END:VCALENDAR\r\n")

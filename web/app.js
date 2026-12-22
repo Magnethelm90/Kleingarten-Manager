@@ -516,7 +516,7 @@ function adminTabWaehlen(id) {
   if (id === 'haushalt') S.haushalt = null;
   if (id === 'einstellungen') S.pachtgrenze = null;
   if (id === 'kassenbericht') { kasseVergessen(); S.barkasse = null; S.schwund = null; }
-  if (id === 'sepa') { S.sepa = null; S.sepaVorschau = null; }
+  if (id === 'sepa') { S.sepa = null; S.sepaVorschau = null; S.sepaAuch = false; }
   if (id === 'vorauszahlung') S.vz = null;
   if (id === 'paechter') S.uebergaben = null;
 }

@@ -954,6 +954,7 @@ function adminVorauszahlung() {
 async function loadSepa() {
   if (S.sepaLoading) return;
   S.sepaLoading = true;
+  S.sepaAuch = false;
   S.sepaVorschau = null; // nach Änderungen an Mandaten oder Buchungen wäre die alte Vorschau falsch
   try { S.sepa = await api('GET', '/api/admin/sepa'); } catch (e) { handleErr(e); S.sepa = { mandate: [], laeufe: [], einstellungen: {} }; }
   S.sepaLoading = false;
@@ -1067,17 +1068,17 @@ function adminSepa() {
   };
   const art = h('select', null, [['vorauszahlung', 'Monatliche Vorauszahlung'], ['rechnungen', 'Jahresrechnungen (Restbetrag)']].map(([v, t]) => h('option', { value: v, selected: (S.sepaArt || 'vorauszahlung') === v }, t)));
   const faellig = h('input', { type: 'date', value: S.sepaFaellig || sepaFaelligVorschlag(S.sepaArt || 'vorauszahlung', e.faelligkeitstag, S.sepa.rechnungenAm) });
-  art.addEventListener('change', () => { S.sepaArt = art.value; S.sepaFaellig = null; S.sepaVorschau = null; render(); });
-  faellig.addEventListener('change', () => { S.sepaFaellig = faellig.value; S.sepaVorschau = null; render(); });
+  art.addEventListener('change', () => { S.sepaArt = art.value; S.sepaFaellig = null; S.sepaVorschau = null; S.sepaAuch = false; render(); });
+  faellig.addEventListener('change', () => { S.sepaFaellig = faellig.value; S.sepaVorschau = null; S.sepaAuch = false; render(); });
   const vorschau = async () => {
-    try { S.sepaVorschau = await api('GET', `/api/admin/sepa/vorschau?art=${art.value}&faellig=${faellig.value}`); render(); } catch (er) { handleErr(er); }
+    try { S.sepaVorschau = await api('GET', `/api/admin/sepa/vorschau?art=${art.value}&faellig=${faellig.value}${S.sepaAuch ? '&auchUeberweisung=1' : ''}`); render(); } catch (er) { handleErr(er); }
   };
   const erstellen = async () => {
     const v = S.sepaVorschau;
     if (!(await confirmBox(`${anz(v.posten.length, 'Lastschrift', 'Lastschriften')} über ${eur(v.summe)} zum ${deDate(v.faellig)} erstellen? ${v.art === 'vorauszahlung' ? 'Die Beträge werden als Vorauszahlung auf die Jahresrechnung gebucht.' : 'Die Rechnungen werden als bezahlt vermerkt.'} Danach die Datei im Online-Banking hochladen.`, 'Erstellen'))) return;
     try {
-      const l = await api('POST', '/api/admin/sepa/lauf', { art: v.art, faellig: v.faellig });
-      S.sepaVorschau = null; S.sepa = null; await reload();
+      const l = await api('POST', '/api/admin/sepa/lauf', { art: v.art, faellig: v.faellig, auchUeberweisung: !!S.sepaAuch });
+      S.sepaAuch = false; S.sepaVorschau = null; S.sepa = null; await reload();
       await laufDatei(l);
     } catch (er) { handleErr(er); }
   };
@@ -1100,6 +1101,11 @@ function adminSepa() {
         h('button', { class: 'btn', disabled: !!d.hinweis, onclick: vorschau }, 'Vorschau')),
       v ? h('div', null,
         v.hinweise.length ? h('div', { class: 'banner info' }, h('b', null, 'Nicht dabei: '), v.hinweise.join(' · ')) : null,
+        v.warnungen.length ? h('div', { class: 'banner warn' }, v.warnungen.join(' ')) : null,
+        v.rueckfragen.length ? h('div', { class: 'banner warn' }, h('div', null, h('b', null, `Noch nicht dabei: ${anz(v.rueckfragen.length, 'Rechnung', 'Rechnungen')}, die der Pächter vielleicht selbst überweist`)),
+          h('ul', null, v.rueckfragen.map((x) => h('li', null, `${x.nummer} ${x.name}, ${eur(x.betrag)}: ${x.grund}`)))) : null,
+        v.rueckfragen.length || S.sepaAuch ? h('label', { class: 'inline', style: 'display:block;margin:10px 0' }, h('input', { type: 'checkbox', checked: !!S.sepaAuch, onchange: (ev) => { S.sepaAuch = ev.target.checked; vorschau(); } }),
+          ' Auch Rechnungen einziehen, für die um Überweisung gebeten wurde (die Pächter wissen Bescheid)') : null,
         v.posten.length ? [
           h('div', { class: 'tablewrap', style: 'max-height:300px;overflow:auto' }, h('table', null,
             h('thead', null, h('tr', null, ['Kontoinhaber', 'IBAN', 'Verwendungszweck', 'Betrag'].map((x) => h('th', null, x)))),

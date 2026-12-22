@@ -213,6 +213,13 @@ function seiteWiederherstellen() {
 
 // »Was hat sich geändert?«: einmal nach einem Update. Die letzte gesehene Version merkt sich der Browser.
 const NEUERUNGEN = [
+  { version: '1.6.4', punkte: [
+    'Lastschrift: Rechnungen, für die um Überweisung gebeten wurde (nach einer Rücklastschrift, nach einer Mahnung oder weil es das Mandat beim Ausstellen noch nicht gab), stehen in der Vorschau getrennt. Eingezogen werden sie nur, wenn du es bestätigst – so kommt das Geld nicht doppelt.',
+    'Lastschrift: Liegt der gewählte Tag nach dem auf der Rechnung angekündigten, weist das Programm darauf hin, damit du den Pächtern vorher Bescheid geben kannst.',
+    'Mahnung: Zahlt jemand per Lastschrift, fragt das Programm vor dem Mahnen nach.',
+    'Lastschrift: Namen mit Sonderzeichen wie »Yılmaz«, »Łukasz« oder »René« stehen lesbar in der Bankdatei. Ein schon erfasstes Mandat mit Lücke im Namen berichtigst du unter »Bearbeiten«.',
+    'Ratenzahlung: E-Mail, Kalenderdatei und die Seite »Zahlungen« nennen den Betrag der nächsten Rate, nicht nur den ganzen Rest.',
+  ] },
   { version: '1.6.3', punkte: [
     'Lastschrift: Wer ein Mandat für die Jahresrechnung hat, liest auf Rechnung, Gutschrift und in der E-Mail, wann der Betrag eingezogen wird – statt der Bitte um Überweisung. Vor dem angekündigten Tag zieht das Programm nicht ein. Statt zu mahnen erinnert die Übersicht an den Einzug.',
     'Mahnung bei Ratenzahlung: Gefordert werden nur die überfälligen Raten, die späteren bleiben zu ihren Terminen fällig. Ist noch keine Rate überfällig, wird nicht gemahnt.',

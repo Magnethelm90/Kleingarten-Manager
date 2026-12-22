@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -97,14 +98,36 @@ func glaeubigerIDGueltig(id string) bool {
 	return rest == 1
 }
 
+// sepaBuchstaben: Buchstaben mit Zeichen (türkisch, polnisch, tschechisch, französisch …) werden zum Grundbuchstaben,
+// damit aus »Yılmaz« nicht »Y lmaz« wird.
+var sepaBuchstaben = func() map[rune]string {
+	m := map[rune]string{'æ': "ae", 'Æ': "Ae", 'œ': "oe", 'Œ': "Oe", 'ø': "oe", 'Ø': "Oe", 'å': "aa", 'Å': "Aa", 'þ': "th", 'Þ': "Th", 'ẞ': "SS",
+		'’': "'", '‘': "'", '`': "'", '´': "'", '–': "-", '—': "-", '‑': "-"}
+	for grund, varianten := range map[string]string{
+		"a": "àáâãāăą", "A": "ÀÁÂÃĀĂĄ", "c": "çćĉċč", "C": "ÇĆĈĊČ", "d": "ďđð", "D": "ĎĐÐ", "e": "èéêëēĕėęě", "E": "ÈÉÊËĒĔĖĘĚ",
+		"g": "ĝğġģ", "G": "ĜĞĠĢ", "h": "ĥħ", "H": "ĤĦ", "i": "ìíîïĩīĭįı", "I": "ÌÍÎÏĨĪĬĮİ", "j": "ĵ", "J": "Ĵ", "k": "ķ", "K": "Ķ",
+		"l": "ĺļľŀł", "L": "ĹĻĽĿŁ", "n": "ñńņň", "N": "ÑŃŅŇ", "o": "òóôõōŏő", "O": "ÒÓÔÕŌŎŐ", "r": "ŕŗř", "R": "ŔŖŘ",
+		"s": "śŝşšș", "S": "ŚŜŞŠȘ", "t": "ţťŧț", "T": "ŢŤŦȚ", "u": "ùúûũūŭůűų", "U": "ÙÚÛŨŪŬŮŰŲ", "w": "ŵ", "W": "Ŵ",
+		"y": "ýÿŷ", "Y": "ÝŸŶ", "z": "źżž", "Z": "ŹŻŽ"} {
+		for _, r := range varianten {
+			m[r] = grund
+		}
+	}
+	return m
+}()
+
 // sepaText macht Text SEPA-tauglich: Umlaute umschreiben, nur erlaubte Zeichen, höchstens max Zeichen.
 func sepaText(s string, max int) string {
-	s = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss", "&", "+").Replace(s)
+	s = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss", "&", "+",
+		"a\u0308", "ae", "o\u0308", "oe", "u\u0308", "ue", "A\u0308", "Ae", "O\u0308", "Oe", "U\u0308", "Ue").Replace(s) // auch zerlegt geschrieben (macOS)
 	var b strings.Builder
 	for _, r := range s {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("/-?:().,'+ ", r):
 			b.WriteRune(r)
+		case r >= 0x300 && r <= 0x36f: // einzeln gespeichertes Akzentzeichen: der Grundbuchstabe steht schon da
+		case sepaBuchstaben[r] != "":
+			b.WriteString(sepaBuchstaben[r])
 		default:
 			b.WriteRune(' ')
 		}
@@ -409,6 +432,16 @@ type laufVorschau struct {
 	Posten   []LastschriftPosten `json:"posten"`
 	Summe    float64             `json:"summe"`
 	Hinweise []string            `json:"hinweise"`
+	// Rechnungen, die der Pächter vielleicht selbst überweist: nur mit Bestätigung dabei (siehe ueberweisungErbetenLocked)
+	Rueckfragen []laufRueckfrage `json:"rueckfragen"`
+	Warnungen   []string         `json:"warnungen"` // betrifft Posten, die dabei sind
+}
+
+type laufRueckfrage struct {
+	Nummer string  `json:"nummer"`
+	Name   string  `json:"name"`
+	Betrag float64 `json:"betrag"`
+	Grund  string  `json:"grund"`
 }
 
 var monatsnamenKurz = []string{"Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"}
@@ -435,8 +468,9 @@ func (s *Store) vorauszahlungEingezogenLocked(monat time.Time) bool {
 }
 
 // laufPlanenLocked stellt die Posten eines Laufs zusammen, ohne etwas zu ändern. Der Aufrufer hält s.mu.
-func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVorschau, error) {
-	v := laufVorschau{Art: art, Faellig: faellig, Jahr: s.d.Settings.Jahr, Posten: []LastschriftPosten{}, Hinweise: []string{}}
+func (s *Store) laufPlanenLocked(art, faellig string, auchUeberweisung bool, heute time.Time) (laufVorschau, error) {
+	v := laufVorschau{Art: art, Faellig: faellig, Jahr: s.d.Settings.Jahr, Posten: []LastschriftPosten{}, Hinweise: []string{},
+		Rueckfragen: []laufRueckfrage{}, Warnungen: []string{}}
 	if h := s.sepaHinweisLocked(); h != "" {
 		return v, bad(h)
 	}
@@ -521,8 +555,10 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 			}
 		}
 		sort.SliceStable(rs, func(i, k int) bool { return natLess(rs[i].Nummer, rs[k].Nummer) })
+		frueher := map[string][]string{} // angekündigter Tag → Rechnungen, die erst danach eingezogen würden
 		for _, r := range rs {
 			m, ok := mandat[r.PaechterID]
+			grund := s.ueberweisungErbetenLocked(r)
 			switch {
 			case !ok || !m.Rechnungen:
 				continue
@@ -532,9 +568,26 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s ist schon in einem Lastschrift-Lauf", r.Nummer))
 			case r.Einzug != nil && r.Einzug.Am > faellig: // auf der Rechnung steht ein späterer Tag
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s: Einzug ist für den %s angekündigt – bitte diesen Tag oder einen späteren wählen", r.Nummer, germanDate(r.Einzug.Am)))
+			case grund != "" && !auchUeberweisung:
+				v.Rueckfragen = append(v.Rueckfragen, laufRueckfrage{Nummer: r.Nummer, Name: r.Paechter.Name, Betrag: openAmount(r), Grund: grund})
 			default:
+				if grund == "" && r.Einzug.Am < faellig {
+					frueher[r.Einzug.Am] = append(frueher[r.Einzug.Am], r.Nummer)
+				}
 				v.Posten = append(v.Posten, posten(m, openAmount(r), fmt.Sprintf("Rechnung %s Jahresabrechnung %d", r.Nummer, r.Jahr), r.ID))
 			}
+		}
+		for _, am := range slices.Sorted(maps.Keys(frueher)) {
+			art := "Rechnung "
+			if len(frueher[am]) > 1 {
+				art = "Rechnungen "
+			}
+			angekuendigt := "war der " + germanDate(am)
+			if am == "" {
+				angekuendigt = "war kein fester Tag"
+			}
+			v.Warnungen = append(v.Warnungen, fmt.Sprintf("%s: Angekündigt %s. Gib den neuen Tag vorher bekannt, damit genug Geld auf dem Konto ist.",
+				art+strings.Join(frueher[am], ", "), angekuendigt))
 		}
 	default:
 		return v, bad("Unbekannte Art des Laufs")
@@ -548,7 +601,7 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 
 func (a *App) handleLaufVorschau(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
-	v, err := a.st.laufPlanenLocked(r.URL.Query().Get("art"), r.URL.Query().Get("faellig"), time.Now())
+	v, err := a.st.laufPlanenLocked(r.URL.Query().Get("art"), r.URL.Query().Get("faellig"), r.URL.Query().Get("auchUeberweisung") == "1", time.Now())
 	a.st.mu.Unlock()
 	if err != nil {
 		writeErr(w, err)
@@ -566,8 +619,9 @@ func zufallsID(n int) string {
 // handleLaufErstellen legt den Lauf an und bucht: Vorauszahlungen als Abschlag, Rechnungen als bezahlt.
 func (a *App) handleLaufErstellen(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Art     string `json:"art"`
-		Faellig string `json:"faellig"`
+		Art              string `json:"art"`
+		Faellig          string `json:"faellig"`
+		AuchUeberweisung bool   `json:"auchUeberweisung"` // auch Rechnungen, die der Pächter vielleicht selbst überweist
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeErr(w, err)
@@ -576,7 +630,7 @@ func (a *App) handleLaufErstellen(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
 	heute := time.Now()
-	v, err := a.st.laufPlanenLocked(in.Art, in.Faellig, heute)
+	v, err := a.st.laufPlanenLocked(in.Art, in.Faellig, in.AuchUeberweisung, heute)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -705,6 +759,11 @@ func (a *App) handleRuecklastschrift(w http.ResponseWriter, r *http.Request) {
 		}
 		a.st.bucheLastschriftLocked(*l, *x, -1)
 		x.Zurueck = time.Now().Format("2006-01-02")
+		if alt := a.st.rechnungLocked(x.RechnungID); alt != nil && alt.Status != statusGueltig {
+			if g := a.st.validInvoiceLocked(alt.Jahr, alt.PaechterID); g != nil {
+				x.RechnungID = g.ID // inzwischen neu ausgestellt: die Rücklastschrift gehört zur gültigen Rechnung
+			}
+		}
 		l.Posten = posten
 		a.st.audit("Rücklastschrift: %s über %s", x.Referenz, fmtEUR(x.Betrag))
 		if err := a.st.saveLocked(); err != nil {
