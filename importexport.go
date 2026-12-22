@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -139,8 +140,11 @@ func classify(n string) field {
 	return fNone
 }
 
+// tausenderpunkt: »1.234« ist deutsch für 1234; »0.035« und »12.5« bleiben Kommazahlen.
+var tausenderpunkt = regexp.MustCompile(`^-?[1-9]\d{0,2}(\.\d{3})+$`)
+
 // parseNumber liest Zahlen. raw=true: Excel-Rohwert (Punkt = Dezimaltrenner).
-// raw=false: deutsche Schreibweise (1.234,56 oder 1234,5), zur Not auch 12.5.
+// raw=false: deutsche Schreibweise (1.234,56 oder 1234,5; 1.234 = tausend…), zur Not auch 12.5 – wie parseNum in web/app.js.
 func parseNumber(s string, raw bool) (float64, bool) {
 	s = strings.TrimSpace(s)
 	s = strings.NewReplacer("€", "", "m²", "", "m³", "", "kWh", "", " ", "", " ", "").Replace(s)
@@ -152,7 +156,7 @@ func parseNumber(s string, raw bool) (float64, bool) {
 		if strings.Contains(s, ",") {
 			s = strings.ReplaceAll(s, ".", "")
 			s = strings.Replace(s, ",", ".", 1)
-		} else if strings.Count(s, ".") > 1 {
+		} else if tausenderpunkt.MatchString(s) || strings.Count(s, ".") > 1 {
 			s = strings.ReplaceAll(s, ".", "")
 		}
 	}

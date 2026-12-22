@@ -61,7 +61,8 @@ async function rundschreibenDialog(x) {
   };
   f.text.value = (x && x.text) || 'Liebe Gartenfreundinnen und Gartenfreunde,\n\n';
   let an = (x && x.an) || 'alle';
-  const gewaehlt = new Set((x && x.auswahl) || []);
+  // Wer inzwischen ausgeschieden ist, steht nicht mehr zur Wahl und zählt auch nicht mit.
+  const gewaehlt = new Set(((x && x.auswahl) || []).filter((id) => aktiv.some((p) => p.id === id)));
   const zaehler = h('span', { class: 'hint' });
   const zaehlen = () => { zaehler.textContent = `${gewaehlt.size} ausgewählt`; };
   const kaesten = aktiv.map((p) => {
@@ -200,7 +201,7 @@ function inventarWartung() {
               if (!(await confirmBox(`»${w.titel}« aus dem Pflegeplan löschen?`, 'Löschen', true))) return;
               try { await api('DELETE', `/api/admin/wartungsplan/${w.id}`); invNeuLaden(); } catch (e) { handleErr(e); }
             } }])))))))
-      : leer('Noch keine Pflegearbeiten', 'Lege an, was regelmäßig getan werden muss – zum Beispiel die Hecke schneiden. Das Cockpit erinnert dich dann rechtzeitig.'));
+      : h('div', { class: 'card' }, leer('werkzeug', 'Noch keine Pflegearbeiten', 'Lege an, was regelmäßig getan werden muss – zum Beispiel die Hecke schneiden. Das Cockpit erinnert dich dann rechtzeitig.', '+ Pflegearbeit', () => nachher(wartungDialog(null)))));
 }
 
 function inventarVerlaufDialog(titel, verlauf) {
@@ -528,14 +529,16 @@ async function wahlDialog() {
   const live = h('div', { class: 'wahl-live', role: 'status' });
   const neinFeld = h('div', { class: 'field' }, h('label', null, 'Nein-Stimmen'), nein, h('span', { class: 'fhint' }, 'bei nur einem Kandidaten'));
   const zahl = (e) => Math.max(0, Math.floor(Number(e.value) || 0));
-  const kand = () => zeilen.map((z) => ({ name: z.n.value.trim() || '…', stimmen: zahl(z.st) }));
+  // Ganz leere Zeilen zählen nicht: Mit nur einem eingetragenen Namen geht es um Ja und Nein.
+  const gezaehlt = () => zeilen.filter((z) => z.n.value.trim() || zahl(z.st));
+  const kand = () => gezaehlt().map((z) => ({ name: z.n.value.trim() || '…', stimmen: zahl(z.st) }));
   function rechne() {
-    neinFeld.style.display = zeilen.length === 1 ? '' : 'none';
-    const k = kand(); const n = zeilen.length === 1 ? zahl(nein) : 0;
+    const k = kand(); const n = k.length === 1 ? zahl(nein) : 0;
+    neinFeld.style.display = k.length === 1 ? '' : 'none';
     const summe = k.reduce((a, x) => a + x.stimmen, 0) + n + zahl(enth);
     const besten = [...k].sort((a, b) => b.stimmen - a.stimmen);
     let text;
-    if (!summe) text = 'Trage die Stimmen ein – das Ergebnis erscheint hier.';
+    if (!summe || !k.length) text = 'Trage die Stimmen ein – das Ergebnis erscheint hier.';
     else if (k.length === 1) text = k[0].stimmen > n && (!absolut.checked || k[0].stimmen * 2 > summe) ? `${k[0].name} wäre gewählt (${k[0].stimmen} Ja, ${n} Nein).` : 'Keine Wahl: nicht genug Ja-Stimmen.';
     else if (besten[0].stimmen === besten[1].stimmen) text = 'Stimmengleichheit – Stichwahl nötig.';
     else text = absolut.checked && besten[0].stimmen * 2 <= summe ? 'Absolute Mehrheit verfehlt – Stichwahl der beiden Bestplatzierten.' : `${besten[0].name} wäre gewählt (${besten[0].stimmen} von ${summe} gültigen Stimmen).`;
@@ -566,8 +569,8 @@ async function wahlDialog() {
     fld('Amtszeit in Jahren', zeit, '0 = unbefristet')),
   [{ label: 'Abbrechen', value: false }, { label: 'Auszählen und eintragen', cls: 'primary', value: true, action: async () => {
     try {
-      ergebnis = await api('POST', '/api/admin/wahl', { amt: amt.value, amtId: amtWahl.value, datum: datum.value, kandidaten: zeilen.map((z) => ({ name: z.n.value, stimmen: zahl(z.st) })),
-        nein: zeilen.length === 1 ? zahl(nein) : 0, enthaltung: zahl(enth), ungueltig: zahl(ung), absolut: absolut.checked, uebernehmen: uebernehmen.checked, amtszeit: zahl(zeit) });
+      ergebnis = await api('POST', '/api/admin/wahl', { amt: amt.value, amtId: amtWahl.value, datum: datum.value, kandidaten: gezaehlt().map((z) => ({ name: z.n.value, stimmen: zahl(z.st) })),
+        nein: gezaehlt().length === 1 ? zahl(nein) : 0, enthaltung: zahl(enth), ungueltig: zahl(ung), absolut: absolut.checked, uebernehmen: uebernehmen.checked, amtszeit: zahl(zeit) });
     } catch (e) { handleErr(e); return false; }
   } }]);
   if (!ok || !ergebnis) return false;
@@ -757,7 +760,7 @@ function verwaltungVertraege() {
   return h('div', null,
     h('p', { class: 'hint' }, 'Versicherungen, Versorger, Zwischenpacht und andere Verträge mit Laufzeit und Kündigungsfrist. Rund zwei Monate vor dem letzten Kündigungstag erinnert das Cockpit – Zeit genug, Angebote zu vergleichen.'),
     h('div', { class: 'toolbar' }, h('button', { class: 'btn primary', onclick: () => nachher(vertragDialog(null)) }, '+ Vertrag'), aw.knopf,
-      h('div', { class: 'spacer' }), h('span', { class: 'stat' }, `${l.length} Verträge · ${eur(S.verw.jaehrlich)} im Jahr`)),
+      h('div', { class: 'spacer' }), h('span', { class: 'stat' }, `${anz(l.length, 'Vertrag', 'Verträge')} · ${eur(S.verw.jaehrlich)} im Jahr`)),
     l.length ? h('div', { class: 'card tablewrap' }, h('table', { class: 'data' },
       h('thead', null, h('tr', null, h('th', null, aw.kopf), ...['Vertrag', 'Partner', 'Läuft bis', 'Kündigen bis', 'Kosten / Jahr', ''].map((t) => h('th', null, t)))),
       h('tbody', null, l.map((v) => h('tr', null, h('td', null, aw.zelle(v)),
@@ -951,6 +954,7 @@ function adminVorauszahlung() {
 async function loadSepa() {
   if (S.sepaLoading) return;
   S.sepaLoading = true;
+  S.sepaVorschau = null; // nach Änderungen an Mandaten oder Buchungen wäre die alte Vorschau falsch
   try { S.sepa = await api('GET', '/api/admin/sepa'); } catch (e) { handleErr(e); S.sepa = { mandate: [], laeufe: [], einstellungen: {} }; }
   S.sepaLoading = false;
   render();
@@ -978,7 +982,7 @@ function bankarbeitstag(d) {
 }
 function sepaFaelligVorschlag(art, tag) {
   const werktag = (d) => { while (!bankarbeitstag(d)) d.setDate(d.getDate() + 1); return d; };
-  const frueh = new Date(); frueh.setDate(frueh.getDate() + 3);
+  const frueh = new Date(); frueh.setHours(0, 0, 0, 0); frueh.setDate(frueh.getDate() + 3);
   if (art === 'rechnungen') { const d = new Date(); d.setDate(d.getDate() + 7); return isoTag(werktag(d)); }
   let d = werktag(new Date(frueh.getFullYear(), frueh.getMonth(), tag || 1));
   if (d < frueh) d = werktag(new Date(frueh.getFullYear(), frueh.getMonth() + 1, tag || 1));
@@ -994,7 +998,7 @@ function mandatDialog(m) {
     paechter: h('select', { disabled: !isNew }, [h('option', { value: '' }, '– Pächter wählen –'),
       ...st.paechter.filter((p) => !p.geloescht && !p.ausgeschiedenAm).map((p) => h('option', { value: p.id, selected: p.id === cur.paechterId }, `${p.gartennr ? 'Garten ' + p.gartennr + ' · ' : ''}${p.name}`))]),
     inhaber: h('input', { type: 'text', value: cur.kontoinhaber, maxlength: 70, placeholder: 'leer = Name des Pächters' }),
-    iban: h('input', { type: 'text', value: cur.iban, maxlength: 42, placeholder: 'DE12 3456 …', autocomplete: 'off' }),
+    iban: h('input', { type: 'text', value: cur.iban, maxlength: 42, disabled: genutzt, placeholder: 'DE12 3456 …', autocomplete: 'off' }),
     bic: h('input', { type: 'text', value: cur.bic || '', maxlength: 11, placeholder: 'bei deutschen Konten nicht nötig' }),
     datum: h('input', { type: 'date', value: cur.unterschrieben, disabled: genutzt }),
     betrag: h('input', { type: 'text', inputmode: 'decimal', value: cur.monatsbetrag ? numIn(cur.monatsbetrag) : '', placeholder: '0,00' }),
@@ -1004,7 +1008,7 @@ function mandatDialog(m) {
   };
   const fld = (label, input, hint, wide) => h('div', { class: 'field' + (wide ? ' wide' : '') }, h('label', null, label), input, hint ? h('span', { class: 'fhint' }, hint) : null);
   const body = h('div', { class: 'form' },
-    fld('Pächter *', f.paechter, null, true), fld('Kontoinhaber', f.inhaber), fld('IBAN *', f.iban), fld('BIC', f.bic),
+    fld('Pächter *', f.paechter, null, true), fld('Kontoinhaber', f.inhaber), fld('IBAN *', f.iban, genutzt ? 'neues Konto: dieses Mandat widerrufen und ein neues anlegen' : null), fld('BIC', f.bic),
     fld('Unterschrieben am *', f.datum), fld('Monatliche Vorauszahlung (€)', f.betrag, '0 = keine Vorauszahlung'),
     h('div', { class: 'field wide' }, h('label', { class: 'check' }, f.rechnungen, ' Auch den Restbetrag der Jahresrechnung einziehen')),
     fld('Mandatsreferenz', f.referenz, genutzt ? 'schon genutzt – nicht mehr änderbar' : null),
@@ -1043,7 +1047,7 @@ async function laufDetails(l) {
     h('td', null, x.name), h('td', { class: 'klein' }, x.referenz), h('td', { class: 'num' }, eur(x.betrag)),
     h('td', null, x.zurueck ? h('span', { class: 'badge warn' }, `zurück ${deDate(x.zurueck)}`) : h('button', { class: 'btn small', onclick: async () => {
       if (!(await confirmBox(`Lastschrift von ${x.name} über ${eur(x.betrag)} ist zurückgegangen? Die Buchung wird zurückgenommen${l.art === 'rechnungen' ? ' (Rechnung wieder offen)' : ' (Vorauszahlung nicht verrechnet)'}.`, 'Rücklastschrift buchen', true))) return;
-      try { await api('POST', `/api/admin/sepa/lauf/${l.id}/rueck`, { endToEnd: x.endToEnd }); toast('Rücklastschrift gebucht', 'ok'); S.sepa = null; await reload(); } catch (e) { handleErr(e); }
+      try { await api('POST', `/api/admin/sepa/lauf/${l.id}/rueck`, { endToEnd: x.endToEnd }); toast('Rücklastschrift gebucht', 'ok'); S.sepa = null; document.querySelector('dialog[open] .btn.primary')?.click(); await reload(); } catch (e) { handleErr(e); }
     } }, 'Rücklastschrift'))));
   await breiterDialog(`Lastschrift zum ${deDate(l.faellig)}`, h('div', { class: 'tablewrap', style: 'max-height:420px;overflow:auto' }, h('table', null,
     h('thead', null, h('tr', null, ['Kontoinhaber', 'Mandat', 'Betrag', ''].map((x) => h('th', null, x)))), h('tbody', null, zeilen))),

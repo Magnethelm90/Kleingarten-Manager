@@ -169,7 +169,7 @@ func (s *Store) schwundAufgabenLocked(heute time.Time, add func(stufe, titel, te
 			text += ", das sind etwa " + fmtEUR(*w.Kosten)
 		}
 		text += ". Leitungen und auffällige Zähler prüfen."
-		add("warn", fmt.Sprintf("Wasserschwund %d: %s %%", jahre[i].Jahr, fmtFlex(*w.Prozent)), text, "admin:kassenbericht", "Schwund ansehen")
+		add("warn", fmt.Sprintf("Wasserschwund %d: %s %%", jahre[i].Jahr, fmtFlex(*w.Prozent)), text, "admin:kassenbericht:schwund", "Schwund ansehen")
 		return
 	}
 }

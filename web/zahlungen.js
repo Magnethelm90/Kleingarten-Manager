@@ -273,12 +273,12 @@ async function mahnungErzeugen(ids) {
   [{ label: 'Abbrechen', value: false }, { label: 'Erzeugen', cls: 'primary', value: true }]))) return;
   try {
     const r = await fetch('/api/admin/mahnung', { method: 'POST', headers: { 'X-GA-Request': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, frist: frist.value, vermerken: vermerken.checked }) });
-    if (!r.ok) { const d = await r.json().catch(() => null); throw new Error((d && d.error) || `Fehler ${r.status}`); }
+    if (!r.ok) { const d = await r.json().catch(() => null); throw Object.assign(new Error((d && d.error) || `Fehler ${r.status}`), { status: r.status }); }
     const blob = await r.blob();
     const url = URL.createObjectURL(blob);
     if ((r.headers.get('content-type') || '').includes('pdf')) openDocument(url, 'Mahnung');
     else { const a = h('a', { href: url, download: 'Mahnungen.zip' }); document.body.append(a); a.click(); a.remove(); }
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    setTimeout(() => URL.revokeObjectURL(url), 600000);
     if (vermerken.checked) { S.mahnSel.clear(); await reload(); }
   } catch (e) { handleErr(e); }
 }
@@ -292,8 +292,11 @@ function viewZahlungen() {
   const filters = h('div', { class: 'subtabs' });
   const mahnBar = h('div', { class: 'toolbar' });
   S.mahnSel = S.mahnSel instanceof Set ? S.mahnSel : new Set();
+  // Haken von inzwischen bezahlten Rechnungen oder aus einem anderen Jahr zählen nicht mehr
+  const auswahlPruefen = () => { for (const id of [...S.mahnSel]) if (!all.some((e) => e.id === id && e.gesamt >= 0 && payIsOpen(e))) S.mahnSel.delete(id); };
 
   const draw = () => {
+    auswahlPruefen();
     const sum = (arr, f) => arr.reduce((a, e) => a + f(e), 0);
     const claims = all.filter((e) => e.gesamt >= 0), credits = all.filter((e) => e.gesamt < 0);
     const openClaims = claims.filter(payIsOpen), overdue = openClaims.filter((e) => e.faellig && e.faellig < today);
@@ -355,7 +358,14 @@ function viewZahlungen() {
           const v = parseNum(ev.target.value);
           if (v == null || Number.isNaN(v) || v <= 0) { toast('Bitte einen Betrag größer 0 eintragen, z. B. 50,00.', 'err'); ev.target.classList.add('err'); ev.target.focus(); return; }
           try {
-            await savePayment(e, { bezahltAm: e.bezahltAm || todayIso(), bezahltBetrag: v });
+            if (partial) {
+              // Schon etwas gezahlt: Kommt der Betrag dazu oder ist es die neue Summe? Raten führt zu falschen Zahlen.
+              const bisher = payPaid(e), summe = Math.round((bisher + v) * 100) / 100;
+              const art = await modal('Weitere Zahlung', h('p', null, `${e.name} hat bisher ${eur(bisher)} gezahlt. Kommen ${eur(v)} dazu, oder sind ${eur(v)} alles, was bisher gezahlt wurde?`),
+                [{ label: 'Abbrechen', value: '' }, { label: `Alles zusammen ${eur(v)}`, value: 'summe' }, { label: `Kommt dazu (zusammen ${eur(summe)})`, cls: 'primary', value: 'dazu' }]);
+              if (!art) { ev.target.value = ''; return; }
+              await savePayment(e, art === 'dazu' ? { bezahltAm: todayIso(), bezahltBetrag: summe } : { bezahltBetrag: v });
+            } else await savePayment(e, { bezahltAm: todayIso(), bezahltBetrag: v });
             draw();
           } catch (er) { handleErr(er); }
         } }) : null;

@@ -16,18 +16,28 @@ async function loadAufgaben() {
 }
 
 // Ziel aus Cockpit oder Vereinsjahr öffnen: admin:<bereich>[:<unterseite>] oder tab:<reiter>[:eichung]
-function zielOeffnen(ziel) {
+async function zielOeffnen(ziel) {
   const [art, wohin, unter] = ziel.split(':');
   if (art === 'admin') adminTabWaehlen(wohin); else S.tab = wohin;
   if (wohin === 'inventar') S.invSeite = unter || 'schluessel';
   if (wohin === 'verwaltung') S.verwSeite = unter || 'beschluesse';
   if (wohin === 'kassenbericht') S.kasseNurOhneBeleg = unter === 'ohnebeleg';
+  if (wohin === 'kassenbericht' && unter === 'schwund') { S.kasseYear = S.state.currentYear; S.esOffen = S.esOffen || new Set(); S.esOffen.add('kb-schwund'); }
   if (wohin === 'maengel') S.maengelSeite = unter || 'maengel';
   if (wohin === 'einstellungen' && unter) { S.esOffen = S.esOffen || new Set(); S.esOffen.add('es-' + unter); }
-  render();
+  if (wohin === 'uebersicht') uebersichtAuffrischen();
+  if (ohneJahresauswahl() && S.state.year !== S.state.currentYear) { S.year = S.state.currentYear; await reload(); } else render();
   window.scrollTo(0, 0);
   if (wohin === 'einstellungen' && unter) { const el = document.getElementById('es-' + unter); if (el) el.scrollIntoView({ block: 'start' }); }
   if (unter === 'eichung') eichungDialog();
+  // Der Kassenbericht lädt erst: warten, bis die Karte da ist (höchstens fünf Sekunden)
+  if (unter === 'schwund') {
+    for (let n = 0; n < 50 && S.adminTab === 'kassenbericht'; n++) {
+      const el = document.getElementById('kb-schwund');
+      if (el && S.schwund && S.pruefung) { el.scrollIntoView({ block: 'start' }); break; }
+      await new Promise((r) => { setTimeout(r, 100); });
+    }
+  }
 }
 
 // ------------------------------------------------------------------ Übersicht: Vereinsjahr
@@ -221,6 +231,17 @@ const NEUERUNGEN = [
     'Pflegeplan: Namen mit Umlauten werden nicht mehr abgelehnt. Jahresmeldung: Der Verbandsbeitrag zählt Schlussrechnungen nach einem Pächterwechsel nicht mehr mit.',
     'Der Wartungs-Check hält das Programm nicht mehr an, während er den Datenordner und den USB-Stick prüft.',
     'Belege und Dokumente werden erst gelöscht, wenn das Speichern geklappt hat; das Änderungsprotokoll der Barkasse nennt Beträge vorher und nachher.',
+    'Zählerstände: Bei Gärten ohne Strom wird die Eingabe jetzt gespeichert.',
+    'Übersicht, Kassenbericht und Kassenprüfung zeigen nach jeder Buchung sofort den neuen Kassenbestand.',
+    'Große Anzeige (A+): Menü, Dialoge und »Mehr« bleiben im Fenster, und Gärten lassen sich auf dem Lageplan genau verschieben. Mit »Gut lesbar« verdeckt die zweite Tabellenkopfzeile die erste nicht mehr.',
+    'Ein Doppelklick auf »Speichern« legt nichts mehr doppelt an – auch nicht, wenn beim ersten Versuch nur der Beleg oder das Foto gescheitert ist.',
+    'Zahlungen: Kommt nach einer Teilzahlung noch Geld, fragt das Programm, ob der Betrag dazukommt oder die neue Summe ist.',
+    'Zahlen mit Tausenderpunkt wie »1.234« gelten überall als eintausendzweihundertvierunddreißig, auch beim Import und in der Handy-Ablesung.',
+    'Die Suche über alle Rechnungen nimmt wieder mehr als einen Buchstaben an.',
+    'Einstellungen, Übersicht und Pächterwechsel arbeiten immer mit dem laufenden Jahr. Eingetippte Preise bleiben stehen, wenn du daneben einen Bereich ein- oder ausschaltest.',
+    'Wahl mit nur einem Namen: Die leere zweite Zeile stört nicht mehr, das Feld für Nein-Stimmen erscheint von selbst.',
+    'Gartenbegehung: »Zurück« und »Beenden« speichern den angezeigten Garten mit.',
+    'Gedruckte Tabellen zeigen gesetzte Haken, z. B. »Geprüft«.',
   ] },
   { version: '1.6.2', punkte: [
     'Sicherheit: gebaut mit Go 1.26.12, das fünf bekannte Lücken beim Datenaustausch und beim Hochladen von Dateien schließt.',

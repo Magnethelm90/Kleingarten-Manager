@@ -72,6 +72,9 @@ Weitere Prüfhelfer:
 - Oberfläche im Browser (Playwright mit Chromium): `node scripts/oberflaeche-pruefen.cjs` öffnet alle Seiten,
   Reiter und Filter mit Beispieldaten bei 1366 px und 390 px und meldet »null«/»NaN« im Text, JavaScript- und
   Serverfehler sowie zu breite Seiten; `--leer` prüft einen leeren Verein, `--bild ORDNER` speichert Bildschirmfotos.
+- Bedienung im Browser: `node scripts/bedienung-pruefen.cjs [Teil des Namens]` tippt, speichert, klickt doppelt, lässt
+  Hochladen scheitern, wechselt Jahr und Anzeigegröße und prüft, was danach gespeichert und angezeigt ist (~40 s).
+  `KM_PROGRAMM=<Datei>` prüft ein fertig gebautes, z. B. älteres Programm. Jeder neue Fall muss mit dem alten Stand scheitern.
 
 ## Online-Demo
 

@@ -29,6 +29,11 @@
   --ring: 0 0 0 3px rgba(61, 138, 80, .25);
   --green-line: #cfe3d3;
   --green-faint: rgba(47, 111, 62, .10);
+  /* Fensterhöhe und -breite: nie »vh«/»vw« direkt verwenden. Bei vergrößerter Anzeige (CSS »zoom«) wären sie zu groß,
+     Menü und Dialoge ragten unten aus dem Fenster; fensterMasse() in uebersicht.js setzt dann die richtigen Werte. */
+  --fh: 100vh;
+  --fhd: 100dvh;
+  --fw: 100vw;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -171,7 +176,7 @@ main a:not(.btn), dialog a:not(.btn) { color: var(--green-dark); text-underline-
 .banner.demo .btn.small { margin-top: 0; }
 
 /* Tabellen */
-.tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; max-height: calc(100vh - 210px); box-shadow: var(--shadow); }
+.tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; max-height: calc(var(--fh) - 210px); box-shadow: var(--shadow); }
 .card .tablewrap { box-shadow: none; }
 .card.tablewrap { padding: 0; }
 table { border-collapse: separate; border-spacing: 0; width: 100%; }
@@ -219,7 +224,7 @@ td .leer { padding: 22px 10px; }
 
 /* Rechnungen */
 .split { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
-.list { max-height: calc(100vh - 230px); overflow: auto; padding: 6px; }
+.list { max-height: calc(var(--fh) - 230px); overflow: auto; padding: 6px; }
 .list button.item {
   display: flex; width: 100%; gap: 9px; align-items: center; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px;
   background: transparent; font: inherit; cursor: pointer; transition: background-color .12s;
@@ -233,7 +238,7 @@ td .leer { padding: 22px 10px; }
 .dot.iss { background: var(--blue); }
 .dot.chg { background: #e08a1e; }
 .preview { background: #d7dbd2; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
-.preview iframe { width: 100%; height: calc(100vh - 260px); min-height: 520px; border: 0; background: #fff; display: block; }
+.preview iframe { width: 100%; height: calc(var(--fh) - 260px); min-height: 520px; border: 0; background: #fff; display: block; }
 tr.ersetzt td { color: var(--muted); }
 
 /* Admin */
@@ -279,7 +284,7 @@ tr.ersetzt td { color: var(--muted); }
 
 /* Dialog */
 dialog {
-  border: 0; border-radius: 16px; padding: 0; box-shadow: var(--shadow-lg); max-width: min(760px, 94vw); width: 100%;
+  border: 0; border-radius: 16px; padding: 0; box-shadow: var(--shadow-lg); max-width: min(760px, calc(0.94 * var(--fw))); width: 100%;
   animation: dlgin .16s ease-out;
 }
 @keyframes dlgin { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
@@ -288,10 +293,10 @@ dialog .dhead {
   padding: 15px 20px; background: linear-gradient(120deg, var(--green), var(--green-dark)); color: #fff; font-weight: 650; font-size: 16px;
   border-radius: 16px 16px 0 0;
 }
-dialog .dbody { padding: 20px; max-height: 70vh; overflow: auto; }
-dialog.viewer { max-width: min(1000px, 96vw); }
+dialog .dbody { padding: 20px; max-height: calc(0.7 * var(--fh)); overflow: auto; }
+dialog.viewer { max-width: min(1000px, calc(0.96 * var(--fw))); }
 dialog.viewer .dbody { padding: 0; max-height: none; overflow: hidden; }
-dialog.viewer iframe { display: block; width: 100%; height: 74vh; border: 0; background: #fff; }
+dialog.viewer iframe { display: block; width: 100%; height: calc(0.74 * var(--fh)); border: 0; background: #fff; }
 dialog .dfoot {
   padding: 12px 20px; display: flex; gap: 10px; justify-content: flex-end; border-top: 1px solid var(--line);
   background: #f8faf6; border-radius: 0 0 16px 16px;
@@ -317,7 +322,7 @@ ul.plain li { margin: 3px 0; }
 /* Grundgerüst: Seitenleiste links, Inhalt rechts */
 .shell { display: grid; grid-template-columns: 244px minmax(0, 1fr); align-items: start; }
 aside.sidebar {
-  position: sticky; top: var(--kopf, 56px); height: calc(100vh - var(--kopf, 56px)); overflow-y: auto;
+  position: sticky; top: var(--kopf, 56px); height: calc(var(--fh) - var(--kopf, 56px)); overflow-y: auto;
   background: var(--card); border-right: 1px solid var(--line); padding: 10px 10px 24px;
   /* Schatten oben/unten, sobald das Menü weiterscrollt – zeigt, dass unten noch Einträge folgen */
   background:
@@ -363,7 +368,7 @@ aside.sidebar {
   /* Handy/sehr schmales Fenster: Menü über den Knopf oben aufklappen */
   .menue-knopf { display: inline-flex; }
   .shell { grid-template-columns: minmax(0, 1fr); }
-  aside.sidebar { display: none; position: fixed; z-index: 40; top: var(--kopf, 56px); left: 0; width: 260px; height: calc(100vh - var(--kopf, 56px)); box-shadow: var(--shadow-lg); padding: 10px; }
+  aside.sidebar { display: none; position: fixed; z-index: 40; top: var(--kopf, 56px); left: 0; width: 260px; height: calc(var(--fh) - var(--kopf, 56px)); box-shadow: var(--shadow-lg); padding: 10px; }
   aside.sidebar.offen { display: block; }
   .nav-titel { font-size: 11px; padding: 12px 10px 6px; margin: 0; border: 0; }
   .nav-item { justify-content: flex-start; padding: 9px 10px; }
@@ -440,8 +445,6 @@ aside.sidebar {
 .fs-stationen li.fertig .fs-balken i { background: #3e9a56; }
 @media (max-width: 900px) { .fs-stationen { grid-template-columns: repeat(2, 1fr); } }
 
-/* Schnellzugriff auf der Übersicht */
-
 tr.late td { background: #fdf2f0; }
 td.paycell { white-space: nowrap; }
 td.paycell input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; margin-right: 8px; cursor: pointer; }
@@ -485,13 +488,8 @@ td.diffwarn { color: var(--err); font-weight: 650; }
 .barchart .barval { font-size: 10px; text-anchor: middle; fill: currentColor; }
 .barchart .barlabel { font-size: 10px; text-anchor: middle; fill: currentColor; opacity: .7; }
 
-.checklist { list-style: none; margin: 0; padding: 0; }
-.checklist li { padding: 4px 0; }
-.checklist li.ok { color: var(--ok); }
-.checklist li.warn { color: var(--warn); }
-
 /* Einführungsrundgang */
-.tour { position: fixed; right: 20px; bottom: 20px; width: min(390px, calc(100vw - 32px)); z-index: 60;
+.tour { position: fixed; right: 20px; bottom: 20px; width: min(390px, calc(var(--fw) - 32px)); z-index: 60;
   background: var(--card); border-radius: 14px; border-top: 5px solid #ffc83d; padding: 16px 18px 14px;
   box-shadow: var(--shadow-lg); animation: dlgin .2s ease-out; }
 .tour .tstep { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
@@ -531,19 +529,20 @@ html.gutlesbar .hint, html.gutlesbar p.hint { color: var(--muted); }
 html.gutlesbar button.btn, html.gutlesbar a.btn { padding: 9px 18px; font-weight: 600; border-width: 1.5px; }
 html.gutlesbar button.btn.small, html.gutlesbar a.btn.small { padding: 5px 12px; font-size: 14.5px; }
 html.gutlesbar input[type=text], html.gutlesbar input[type=email], html.gutlesbar input[type=tel], html.gutlesbar input[type=search],
-html.gutlesbar input[type=password], html.gutlesbar input[type=date], html.gutlesbar select, html.gutlesbar textarea {
+html.gutlesbar input[type=password], html.gutlesbar input[type=date], html.gutlesbar input[type=number], html.gutlesbar select, html.gutlesbar textarea {
   border-width: 1.5px; padding: 8px 11px;
 }
 html.gutlesbar input:focus, html.gutlesbar select:focus, html.gutlesbar textarea:focus { box-shadow: var(--ring), var(--ring); }
 html.gutlesbar th, html.gutlesbar td { padding: 8px 10px; }
 html.gutlesbar thead th { font-size: 14px; color: #1f2a20; }
+html.gutlesbar thead tr.sub th { top: 37px; } /* so hoch ist die Gruppenzeile darüber */
 html.gutlesbar .nav-item { font-size: 16px; } html.gutlesbar .nav-titel { font-size: 12.5px; }
 html.gutlesbar .badge { font-size: 13.5px; }
 html.gutlesbar .card { border-color: var(--line); }
 html.gutlesbar .form label { font-size: 14px; color: #1f2a20; }
 html.gutlesbar .toast { font-size: 16px; }
 html.gutlesbar input[type=checkbox] { width: 20px; height: 20px; }
-html.gutlesbar .fs-text span, html.gutlesbar .card.stat .hint, html.gutlesbar .quicklink .qltext span, html.gutlesbar .chip,
+html.gutlesbar .fs-text span, html.gutlesbar .card.stat .hint, html.gutlesbar .chip,
 html.gutlesbar .form .fhint, html.gutlesbar .footer, html.gutlesbar .kachel-name, html.gutlesbar .leer p { font-size: 14.5px; }
 html.gutlesbar .fs-balken, html.gutlesbar .fs-balken i { height: 8px; }
 
@@ -589,8 +588,8 @@ td.aktionen { white-space: nowrap; }
 .kachel-dot.kachel-frei { border: 1.5px dashed var(--green-mid); box-shadow: none; }
 
 /* breiter Dialog: Gartenakte, Wertermittlung */
-dialog.breit { width: min(1040px, calc(100vw - 32px)); max-width: none; }
-dialog.breit .dbody { max-height: calc(100vh - 190px); overflow-y: auto; }
+dialog.breit { width: min(1040px, calc(var(--fw) - 32px)); max-width: none; }
+dialog.breit .dbody { max-height: calc(var(--fh) - 190px); overflow-y: auto; }
 label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; cursor: pointer; }
 label.check input { width: auto; }
 
@@ -844,7 +843,7 @@ main.ansicht-neu .hero-bild { animation: bild-schweben .8s .1s cubic-bezier(.2, 
 /* Erfolgsmoment */
 .erfolg { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 300; display: flex; align-items: center; gap: 14px;
   background: var(--card); border: 1px solid var(--green-line); border-radius: 16px; padding: 14px 44px 14px 16px; box-shadow: 0 18px 50px rgba(20, 40, 25, .22);
-  animation: erfolg-rein .45s cubic-bezier(.2, .8, .2, 1.1) both; max-width: min(560px, calc(100vw - 32px)); }
+  animation: erfolg-rein .45s cubic-bezier(.2, .8, .2, 1.1) both; max-width: min(560px, calc(var(--fw) - 32px)); }
 .erfolg b { display: block; color: var(--green-dark); font-size: 15px; }
 .erfolg span { color: var(--muted); font-size: 13px; }
 .erfolg.weg { animation: erfolg-raus .35s ease both; }
@@ -857,7 +856,7 @@ main.ansicht-neu .hero-bild { animation: bild-schweben .8s .1s cubic-bezier(.2, 
 @keyframes erfolg-raus { to { opacity: 0; transform: translate(-50%, 12px); } }
 
 /* Willkommen (Bildergeschichte) */
-dialog.geschichte { width: min(860px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 22px; overflow: hidden; background: var(--card);
+dialog.geschichte { width: min(860px, calc(var(--fw) - 32px)); padding: 0; border: 0; border-radius: 22px; overflow: hidden; background: var(--card);
   box-shadow: 0 30px 80px rgba(10, 30, 15, .35); }
 dialog.geschichte::backdrop { background: rgba(18, 38, 24, .55); backdrop-filter: blur(3px); }
 .gs-zu { position: absolute; top: 14px; right: 16px; z-index: 3; border: 0; background: rgba(255,255,255,.8); border-radius: 999px; padding: 5px 12px; color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px; }
@@ -900,7 +899,7 @@ dialog.geschichte::backdrop { background: rgba(18, 38, 24, .55); backdrop-filter
 }
 
 /* 3D-Lageplan */
-.lage3d { position: relative; height: min(68vh, 640px); min-height: 380px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: #e9f0e6; }
+.lage3d { position: relative; height: min(calc(0.68 * var(--fh)), 640px); min-height: 380px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: #e9f0e6; }
 .lage3d canvas { display: block; width: 100%; height: 100%; cursor: grab; }
 .lage3d canvas:active { cursor: grabbing; }
 .lage3d-laden { display: grid; place-items: center; height: 100%; color: var(--muted); }
@@ -953,7 +952,7 @@ dialog.geschichte::backdrop { background: rgba(18, 38, 24, .55); backdrop-filter
   color: var(--muted); font: 600 11px/16px inherit; cursor: pointer; text-align: center; }
 .hilfe-i:hover, .hilfe.offen .hilfe-i { border-color: var(--green); color: var(--green); background: var(--green-tint); }
 .hilfe-i:focus-visible { outline: none; box-shadow: var(--ring); }
-.hilfe-box { display: none; position: absolute; z-index: 40; top: calc(100% + 6px); left: -10px; width: max-content; max-width: min(300px, 75vw);
+.hilfe-box { display: none; position: absolute; z-index: 40; top: calc(100% + 6px); left: -10px; width: max-content; max-width: min(300px, calc(0.75 * var(--fw)));
   padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); box-shadow: var(--shadow-lg);
   color: var(--text); font-size: 13px; line-height: 1.5; font-weight: 400; text-transform: none; letter-spacing: 0; white-space: normal; }
 .hilfe.offen .hilfe-box { display: block; }
@@ -980,7 +979,7 @@ dialog.geschichte::backdrop { background: rgba(18, 38, 24, .55); backdrop-filter
 @media (max-width: 640px) { .vj-monate { grid-template-columns: repeat(6, 1fr); } .vj-liste li { flex-wrap: wrap; } .vj-text { flex-basis: calc(100% - 40px); } .vj-liste li .btn { margin-left: 28px; } }
 
 /* Einrichtungs-Assistent */
-dialog.assistent { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 40px); padding: 0; border: 0; border-radius: 18px; background: var(--card);
+dialog.assistent { width: min(760px, calc(var(--fw) - 32px)); max-height: calc(var(--fh) - 40px); padding: 0; border: 0; border-radius: 18px; background: var(--card);
   box-shadow: 0 30px 80px rgba(10, 30, 15, .35); display: flex; flex-direction: column; }
 dialog.assistent:not([open]) { display: none; }
 dialog.assistent::backdrop { background: rgba(18, 38, 24, .55); backdrop-filter: blur(3px); }
@@ -1025,7 +1024,7 @@ main.nur-anmeldung { margin: 0 auto; padding-top: 48px; max-width: 520px; }
 .sprunglink { position: absolute; left: 8px; top: -60px; z-index: 1000; background: var(--green, #2f6b3f); color: #fff; padding: 8px 14px; border-radius: 8px; text-decoration: none; font-weight: 600; }
 .sprunglink:focus { top: 8px; outline: 2px solid #fff; outline-offset: 2px; }
 main:focus { outline: none; }
-@media (forced-colors: active) { .nav-item.aktiv, .btn.primary { border: 2px solid ButtonText; } }
+@media (forced-colors: active) { .nav-item.active, .btn.primary { border: 2px solid ButtonText; } }
 
 /* Cockpit: Gruppen und Zurückstellen */
 .cockpit-gruppe { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted, #667); margin: 10px 0 2px; font-weight: 600; }
@@ -1059,9 +1058,9 @@ th[aria-sort="descending"]::after { content: " \25BC"; font-size: .7em; }
   .btn, button.btn.small, select, input:not([type=checkbox]):not([type=radio]) { min-height: 42px; }
   input, select, textarea { font-size: 16px; } /* verhindert das Hineinzoomen auf dem iPhone */
   input[type=checkbox], input[type=radio] { width: 22px; height: 22px; }
-  dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  dialog { width: var(--fw); max-width: var(--fw); height: var(--fhd); max-height: var(--fhd); margin: 0; border-radius: 0; }
   dialog .dbody { max-height: none; }
-  dialog.breit { width: 100vw; }
+  dialog.breit { width: var(--fw); }
   .dfoot { position: sticky; bottom: 0; background: var(--card, #fff); flex-wrap: wrap; }
   .nav-item { min-height: 44px; }
 }
@@ -1071,7 +1070,7 @@ th[aria-sort="descending"]::after { content: " \25BC"; font-size: .7em; }
   @page { margin: 14mm; }
   html, body { background: #fff !important; }
   aside.sidebar, header.top, .sprunglink, .menue-knopf, #toasts, .toolbar, .subtabs, .reiter, .hilfe, .hilfe-i, .tour, .erfolg,
-  .btn, button, .mehr-knopf, .zurueck-wahl, .demo-banner, .banner, .toast, dialog .dfoot { display: none !important; }
+  .btn, button, .mehr-knopf, .zurueck-wahl, .banner, .toast, dialog .dfoot { display: none !important; }
   .shell { display: block !important; }
   main { padding: 0 !important; max-width: none !important; }
   .card, .hero { box-shadow: none !important; border: 1px solid #ccc !important; break-inside: avoid; }
@@ -1148,7 +1147,7 @@ ol.probier{padding-left:20px;margin:0}
 ol.probier li{margin:0 0 10px}
 .vorlagen{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .chip.vorlage{display:inline-flex;gap:2px;align-items:center}
-.woerter{margin-top:10px;max-height:56vh;overflow:auto}
+.woerter{margin-top:10px;max-height:calc(0.56 * var(--fh));overflow:auto}
 .wort{padding:9px 2px;border-bottom:1px solid var(--line)}
 .wort b{display:block;font-size:15px}
 .vordrucke h4 { margin: 14px 0 4px; }

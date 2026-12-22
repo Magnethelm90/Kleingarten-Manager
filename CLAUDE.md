@@ -12,6 +12,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Tests: `go vet ./... && go test ./...` (~35 s). Starten: `go run . -data <ordner> -no-browser -port 8080` (Datenordner immer frisch mit `mktemp -d`).
 - Vor größeren Pushes zusätzlich: `staticcheck -checks "all,-ST1005,-ST1000,-ST1003,-ST1021" ./...` (deutsche Fehlertexte sind gewollt), `deadcode .` (`externalURLAllowed` nur unter Build-Tag genutzt), `govulncheck ./...`, `go test -race ./...` (~4 min), ESLint 9 (`@eslint/js` recommended + `globals.browser`) über die zusammengehängten `web/*.js`, Zufallstest `KM_FUZZ=1 KM_FUZZ_N=60 KM_FUZZ_SEED=n go test -run TestApiZufall`.
 - UI mit Playwright (Chromium vorinstalliert): `node scripts/oberflaeche-pruefen.cjs` (und `--leer`) prüft alle Seiten, Reiter und Filter bei 1366 px und 390 px auf »null«/»NaN«, JS-/Serverfehler und Breite. Nur der Lageplan darf am Handy breiter sein.
+- Bedienung: `node scripts/bedienung-pruefen.cjs` tippt, speichert und klickt wirklich (~40 s). Für jeden behobenen Bedienfehler dort einen Fall ergänzen, der mit dem alten Stand (`KM_PROGRAMM=<altes Programm>`) scheitert.
 - `fallen_test.go` prüft die Fallen unten statisch (Sperre, `monateDazu`, Textausschnitte, `pdfBytes`, `dateiKopf`, Daten nach `Unlock`, `audit` vor dem Speichern, Listen in Einträgen). Schlägt er an: Code umstellen, keine Ausnahmen eintragen.
 - `pdf_rand_test.go` erzeugt jedes PDF mit den längsten erlaubten Texten und prüft mit `pdftotext -bbox` (poppler-utils) auf Text im Rand oder übereinander. Neue PDF-Routen oder Textfelder dort mit langen Werten füllen.
 - Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.2**. Neue Version nur auf Wunsch des Nutzers.
@@ -50,6 +51,11 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Leere Listen immer als `[]` liefern, nie `nil` (`leer_test.go` prüft auf `null`). Zahlen nie als »-0« anzeigen (`fmtNum`/`nf2`/`nfFlex`/`nfIn`).
 - Monate und Jahre rechnen mit `monateDazu(t, n)` (Jahre: `12*n`), nie `AddDate` mit Monaten/Jahren; Verlängerungen immer vom Ursprungsdatum. Fristen tagesgenau vergleichen (Datum als Text), nicht mit der Uhrzeit von `time.Now()`.
 - JS: `replaceChildren(..., null)` schreibt »null« (leeres Element übergeben); `tr.append(array)` flacht nicht ab (Spread); kein »NaN« im Text (sonst schlägt `TestAlleLeseRouten` an); Dialog-`cancel` nur behandeln, wenn `e.target === dlg`.
+- Zwischenspeicher (`S.kasse`, `S.pruefung`, `S.dashKasse`, `S.sepaVorschau` …): nach Buchungen leeren (`kasseVergessen()`); beim Ladefehler nie `null` lassen, sonst lädt `render()` endlos.
+- Suchfelder nie mit `render()` in `oninput` neu zeichnen (Fokus weg), nur die Liste. Bei `ohneStrom` fehlen die Stromfelder im DOM.
+- Anlegen mit Datei-Upload: ID nach dem Anlegen merken, der zweite Versuch ändert dann statt doppelt anzulegen.
+- Anzeigegröße (CSS `zoom`): nie `vh`/`vw`, sondern `var(--fh)`/`var(--fw)`; Mausposition und `getBoundingClientRect` durch den Zoom teilen.
+- Zahlen lesen `parseNum` (JS), `parseNumber` (Go) und die Handy-Seite gleich: »1.234« = 1234.
 - CSS: `animation-fill-mode: backwards` (nicht `both`); `prefers-reduced-motion` beachten; `[hidden] { display:none !important }` steht ganz oben.
 - Jahre vor `Settings.Jahr` gibt es nicht (Tests starten im Startjahr). Verbrauch eines Jahres wird im Folgejahr bezahlt; Zahlungen zählen im Rechnungsjahr.
 - Passwort-Hashing (PBKDF2) und `time.Sleep` nie unter `a.st.mu` (friert das Programm ein); Fehlversuche über `a.adminSperre`/`a.pruefSperre.pruefe()`.

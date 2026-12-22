@@ -181,7 +181,6 @@ function viewLageplan() {
       }), ...freie.map((nr) => ({ nr, frei: true, status: 'frei', text: 'frei', x: pos[nr].x, y: pos[nr].y, umriss: pos[nr].umriss || null }))],
       objekte: kb.objekte || [], leitungen: kb.leitungen || [],
       bild: kb.bild ? { url: `/api/lageplan-bild?v=${encodeURIComponent(kb.bild)}`, w: kb.bildBreite * (kb.massstab || 1), h: kb.bildHoehe * (kb.massstab || 1), deckkraft: kb.deckkraft || 0.85 } : null,
-      dachfarbe: parseInt((getComputedStyle(document.documentElement).getPropertyValue('--green').trim() || '#2f6f3e').replace('#', ''), 16) || 0x2f6f3e,
     };
     kartenAnsicht = h('div', null, lageplan3dAnsicht(daten),
       h('p', { class: 'hint', style: 'margin-top:8px' }, 'Ziehen dreht die Anlage, Mausrad zoomt, rechte Maustaste verschiebt. Ein Klick auf einen Garten öffnet ihn.'));
@@ -363,19 +362,25 @@ function startKarteEntwurf() {
     objekte: (kb.objekte || []).map((o) => ({ ...o })), leitungen: (kb.leitungen || []).map((l) => ({ ...l, punkte: l.punkte.map((u) => ({ ...u })) })) };
 }
 
+// Anzeigegröße (A+/A−): Mauswege kommen in Bildschirm-Pixeln, die Karte rechnet in ihren eigenen Pixeln.
+function kartenZoom(flaeche) {
+  const svg = flaeche && flaeche.querySelector('.lage-svg'), b = svg ? Number(svg.getAttribute('width')) : 0;
+  return b > 0 ? (svg.getBoundingClientRect().width / b) || 1 : 1;
+}
+
 // Ziehen mit der Maus; ein Klick ohne Bewegung ruft klick auf.
 function ziehenOderKlicken(el, o) {
   el.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0 || ev.target.closest('button')) return;
     ev.preventDefault(); ev.stopPropagation();
-    const sx = ev.clientX, sy = ev.clientY, start = o.start();
+    const sx = ev.clientX, sy = ev.clientY, start = o.start(), z = kartenZoom(el.closest('.lagekarte'));
     let bewegt = false;
     el.setPointerCapture(ev.pointerId);
     const mv = (e) => {
       const dx = e.clientX - sx, dy = e.clientY - sy;
       if (!bewegt && Math.hypot(dx, dy) < 4) return;
       bewegt = true; el.classList.add('zieht');
-      o.bewegen(dx, dy, start);
+      o.bewegen(dx / z, dy / z, start);
     };
     const up = (e) => {
       el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
@@ -429,8 +434,8 @@ function werkzeugAnbinden(flaeche, svg, pos) {
   flaeche.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0 || ev.target.closest('button')) return;
     ev.preventDefault();
-    const f = flaeche.getBoundingClientRect();
-    let x = Math.max(0, Math.round(ev.clientX - f.left)), y = Math.max(0, Math.round(ev.clientY - f.top));
+    const f = flaeche.getBoundingClientRect(), z = kartenZoom(flaeche);
+    let x = Math.max(0, Math.round((ev.clientX - f.left) / z)), y = Math.max(0, Math.round((ev.clientY - f.top) / z));
     let best = 9;
     for (const u of fang) { const d = Math.hypot(u.x - x, u.y - y); if (d < best) { best = d; x = u.x; y = u.y; } }
     if (wz.art === 'objekt') { S.lageKarteEntwurf.objekte.push({ art: wz.typ, x, y, bez: '' }); render(); return; }
@@ -531,6 +536,7 @@ async function lageHintergrundDialog() {
   const datei = h('input', { type: 'file', accept: '.png,.jpg,.jpeg', style: 'display:none', onchange: async () => {
     if (!datei.files.length) return;
     const fd = new FormData(); fd.append('file', datei.files[0]);
+    datei.value = '';
     try { const k = await api('POST', '/api/admin/lageplan/bild', fd, true); toast('Bild gespeichert', 'ok'); await nachLaden(k); } catch (e) { handleErr(e); }
   } });
   const quelle = h('input', { type: 'text', maxlength: 200, value: (S.lageKarteEntwurf && S.lageKarteEntwurf.quelle) || kb.quelle || '', placeholder: 'z. B. Plan: Vorstand 2024',
@@ -558,17 +564,17 @@ function ziehbarMachen(el, nr, flaeche, ausListe) {
   el.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     ev.preventDefault();
-    const start = el.getBoundingClientRect();
+    const start = el.getBoundingClientRect(), z = kartenZoom(flaeche);
     const dx = ev.clientX - start.left, dy = ev.clientY - start.top;
+    const raster = (px) => Math.max(0, Math.round(px / z / LP_RASTER) * LP_RASTER);
     const geist = ausListe ? el.cloneNode(true) : el;
     if (ausListe) { geist.classList.add('schwebt'); geist.style.position = 'fixed'; geist.style.width = LP_W + 'px'; document.body.append(geist); }
     el.setPointerCapture(ev.pointerId);
     el.classList.add('zieht');
     const bewegen = (e) => {
-      if (ausListe) { geist.style.left = (e.clientX - dx) + 'px'; geist.style.top = (e.clientY - dy) + 'px'; return; }
+      if (ausListe) { geist.style.left = (e.clientX - dx) / z + 'px'; geist.style.top = (e.clientY - dy) / z + 'px'; return; }
       const f = flaeche.getBoundingClientRect();
-      const x = Math.max(0, Math.round((e.clientX - f.left - dx) / LP_RASTER) * LP_RASTER);
-      const y = Math.max(0, Math.round((e.clientY - f.top - dy) / LP_RASTER) * LP_RASTER);
+      const x = raster(e.clientX - f.left - dx), y = raster(e.clientY - f.top - dy);
       el.style.left = x + 'px'; el.style.top = y + 'px';
       S.lageEntwurf[nr] = { x, y };
     };
@@ -581,8 +587,7 @@ function ziehbarMachen(el, nr, flaeche, ausListe) {
         geist.remove();
         const f = flaeche.getBoundingClientRect();
         if (e.type === 'pointerup' && e.clientX >= f.left && e.clientX <= f.right && e.clientY >= f.top && e.clientY <= f.bottom) {
-          S.lageEntwurf[nr] = { x: Math.max(0, Math.round((e.clientX - f.left - dx) / LP_RASTER) * LP_RASTER),
-            y: Math.max(0, Math.round((e.clientY - f.top - dy) / LP_RASTER) * LP_RASTER) };
+          S.lageEntwurf[nr] = { x: raster(e.clientX - f.left - dx), y: raster(e.clientY - f.top - dy) };
         }
       }
       render();
@@ -601,12 +606,13 @@ function viewRechnungen() {
   return h('div', null, h('h2', null, `Rechnungen ${st.year}`, ' ', seitenHilfe('rechnungen')), sub, S.invTab === 'archiv' ? viewArchiv() : viewAusstellen());
 }
 
-async function loadArchivAlle() {
+async function loadArchivAlle(fertig) {
+  S.archivAlleFertig = fertig; // immer die zuletzt gezeichnete Liste auffrischen
   if (S.archivAlleLoading) return;
   S.archivAlleLoading = true;
-  try { S.archivAlle = await api('GET', '/api/archiv-alle'); } catch (e) { handleErr(e); }
+  try { S.archivAlle = await api('GET', '/api/archiv-alle'); } catch (e) { S.archivAlle = []; handleErr(e); }
   S.archivAlleLoading = false;
-  render();
+  S.archivAlleFertig();
 }
 
 // Öffnet die gespeicherte Rechnungs-PDF im PDF-Programm des Rechners (dort gibt es den vollen Druckdialog).
@@ -645,7 +651,7 @@ async function pdfDrucken({ url, oeffnenUrl, titel, meldung, body }) {
     }
     const blobUrl = URL.createObjectURL(await r.blob());
     openDocument(blobUrl, titel);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 600000); // lang genug, um im neuen Tab noch zu speichern
     return true;
   } catch (e) { handleErr(e); return false; }
 }
@@ -692,15 +698,24 @@ function archivRow(a, mitJahr) {
 
 function viewArchiv() {
   const st = S.state;
-  const q = S.archivSuche.trim().toLowerCase();
-  const suchModus = q.length > 0;
-  if (suchModus && !S.archivAlle && !S.archivAlleLoading) loadArchivAlle();
-
+  // Nur die Liste neu zeichnen, nicht die Seite: sonst verliert das Suchfeld beim Tippen den Fokus.
+  const liste = h('div');
+  const zeichne = () => liste.replaceChildren(archivListe(st, zeichne));
   const suchfeld = h('input', { type: 'search', placeholder: 'Suche über alle Jahre (Nummer oder Name)', value: S.archivSuche, style: 'width:300px',
-    oninput: (e) => { S.archivSuche = e.target.value; render(); } });
+    oninput: (e) => { S.archivSuche = e.target.value; zeichne(); } });
+  zeichne();
+  return h('div', null,
+    h('p', { class: 'hint' }, `Hier liegen alle ausgestellten Rechnungen des Jahres ${st.year}. Sie sind mit den Preisen und Angaben von damals gespeichert und ändern sich nie, auch wenn du später Preise, Namen oder Zählerstände änderst. Wurde eine Rechnung neu ausgestellt, bleibt die alte als »ersetzt« erhalten.`),
+    h('div', { class: 'toolbar' }, suchfeld, h('div', { class: 'spacer' }),
+      h('button', { class: 'btn', onclick: () => api('POST', '/api/open-folder', { which: 'rechnungen', year: st.year }).catch(handleErr) }, 'Rechnungsordner öffnen')),
+    liste);
+}
 
+function archivListe(st, zeichne) {
+  const q = S.archivSuche.trim().toLowerCase();
   let body;
-  if (suchModus) {
+  if (q) {
+    if (!S.archivAlle) loadArchivAlle(zeichne);
     if (!S.archivAlle) {
       body = h('div', { class: 'card empty' }, 'Wird geladen …');
     } else {
@@ -719,12 +734,7 @@ function viewArchiv() {
           h('tbody', null, rows.map((a) => archivRow(a, false)))))
       : leer('rechnung', 'Noch keine Rechnung ausgestellt', `Sobald du im Bereich »Rechnungen prüfen & ausstellen« Rechnungen ausstellst, liegen sie hier für ${st.year} – mit den Werten von damals, unveränderlich.`, 'Zum Ausstellen', () => { S.invTab = 'pruefen'; render(); });
   }
-
-  return h('div', null,
-    h('p', { class: 'hint' }, `Hier liegen alle ausgestellten Rechnungen des Jahres ${st.year}. Sie sind mit den Preisen und Angaben von damals gespeichert und ändern sich nie, auch wenn du später Preise, Namen oder Zählerstände änderst. Wurde eine Rechnung neu ausgestellt, bleibt die alte als »ersetzt« erhalten.`),
-    h('div', { class: 'toolbar' }, suchfeld, h('div', { class: 'spacer' }),
-      h('button', { class: 'btn', onclick: () => api('POST', '/api/open-folder', { which: 'rechnungen', year: st.year }).catch(handleErr) }, 'Rechnungsordner öffnen')),
-    body);
+  return body;
 }
 
 function viewAusstellen() {
@@ -778,7 +788,7 @@ function viewAusstellen() {
     }
     if (!canShow) {
       right.append(h('div', { class: 'banner warn' }, `Für diese Rechnung fehlt noch etwas: ${res.status}. Bitte im Tab »Zählerstände« ergänzen.`,
-        ' ', h('button', { class: 'btn small', onclick: () => { S.tab = 'eingabe'; S.filter = p.mitgliedsnr; render(); } }, 'Zu den Zählerständen')));
+        ' ', h('button', { class: 'btn small', onclick: () => { S.tab = 'eingabe'; S.quickId = p.id; S.filter = p.mitgliedsnr; render(); } }, 'Zu den Zählerständen')));
       return;
     }
     right.append(h('div', { class: 'preview' }, h('iframe', { src: `${url}${showLive ? '&t=' + Date.now() : ''}#view=FitH`, title: 'Rechnungsvorschau' })));

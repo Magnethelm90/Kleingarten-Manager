@@ -23,7 +23,7 @@ function naechsteMitgliedsnr() {
 function beitragskontoInhalt(k) {
   const dat = (iso) => (iso ? isoDatum(iso).toLocaleDateString('de-DE') : '–');
   const saldoText = k.saldo > 0.004 ? `Noch zu zahlen: ${eur(k.saldo)}` : k.saldo < -0.004 ? `Guthaben des Pächters: ${eur(-k.saldo)}` : 'Ausgeglichen';
-  const tabelle = k.zeilen.length ? h('div', { class: 'tablewrap', style: 'max-height:42vh' }, h('table', { class: 'data' },
+  const tabelle = k.zeilen.length ? h('div', { class: 'tablewrap', style: 'max-height:calc(.42 * var(--fh))' }, h('table', { class: 'data' },
     h('thead', null, h('tr', null, ['Jahr', 'Rechnung', 'Datum', 'Fällig', 'Betrag', 'Bezahlt', 'Offen', 'Mahnungen'].map((t) => h('th', null, t)))),
     h('tbody', null, k.zeilen.map((z) => h('tr', null,
       h('td', null, String(z.jahr)), h('td', null, z.nummer), h('td', null, dat(z.datum)), h('td', null, dat(z.faellig)),
@@ -134,6 +134,12 @@ async function wechselAssistent(p) {
 }
 
 async function paechterwechselDialog(alt, bewerber) {
+  // Aus dem Lageplan heraus kann noch ein altes Jahr angezeigt sein: Stände und Stunden immer aus dem laufenden nehmen.
+  if (S.state.year !== S.state.currentYear) {
+    S.year = S.state.currentYear;
+    await reload();
+    alt = S.state.paechter.find((p) => p.id === alt.id) || alt;
+  }
   const st = S.state;
   const ab = st.ablesungen[alt.id] || {};
   if (st.issued && st.issued[alt.id]) {
@@ -429,8 +435,9 @@ async function maengelSchreiben(nr, stufe) {
     h('p', { class: 'hint' }, 'Bis wann sollen die Mängel beseitigt sein? Die Frist gilt für alle offenen Mängel dieses Gartens. Das Schreiben öffnet sich im PDF-Programm. Danach vermerkt das Programm, dass es verschickt wurde, und erinnert an den nächsten Schritt.'),
     h('label', null, 'Neue Frist ', frist)),
   [{ label: 'Abbrechen', value: false }, { label: 'Schreiben erstellen', cls: 'primary', value: true }]);
-  if (!ok || !frist.value) return;
-  await maengelschreibenDrucken(nr, stufe.key, frist.value);
+  if (!ok) return;
+  if (!frist.value) { toast('Bitte eine Frist eintragen.', 'err'); return; }
+  if (!(await maengelschreibenDrucken(nr, stufe.key, frist.value))) return; // kein Schreiben, kein Versandvermerk
   try { await api('POST', '/api/admin/maengel-schreiben', { gartennr: nr, stufe: stufe.key, frist: frist.value }); S.maengel = null; render(); } catch (e) { handleErr(e); }
 }
 
@@ -449,6 +456,7 @@ function mangelDialog(m, gartennr) {
   };
   const fld = (label, input, hint, wide) => h('div', { class: 'field' + (wide ? ' wide' : '') }, h('label', null, label), input, hint ? h('span', { class: 'fhint' }, hint) : null);
   const hatFoto = !isNew && !!cur.foto;
+  let angelegt = isNew ? '' : cur.id; // schlägt nur das Foto fehl, legt der zweite Versuch keinen zweiten Mangel an
   const body = h('div', { class: 'form' },
     fld('Garten *', f.gartennr), fld('Begehung am *', f.datum), fld('Art', f.art),
     fld('Beschreibung *', f.beschreibung, null, true),
@@ -464,8 +472,9 @@ function mangelDialog(m, gartennr) {
       const data = { gartennr: f.gartennr.value, datum: f.datum.value, art: f.art.value, beschreibung: f.beschreibung.value, frist: f.frist.value, erledigtAm: f.erledigt.value };
       merkeSchreiben('mangel-art', f.art.value);
       try {
-        const gespeichert = isNew ? await api('POST', '/api/admin/maengel', data) : await api('PUT', `/api/admin/maengel/${cur.id}`, data);
-        const id = isNew ? gespeichert.id : cur.id;
+        if (angelegt) await api('PUT', `/api/admin/maengel/${encodeURIComponent(angelegt)}`, data);
+        else angelegt = (await api('POST', '/api/admin/maengel', data)).id;
+        const id = angelegt;
         if (f.foto.files && f.foto.files[0]) {
           const fd = new FormData();
           fd.append('file', f.foto.files[0]);
@@ -474,7 +483,11 @@ function mangelDialog(m, gartennr) {
           await api('DELETE', `/api/admin/maengel/${encodeURIComponent(id)}/foto`);
         }
         toast('Gespeichert', 'ok');
-      } catch (e) { handleErr(e); return false; }
+      } catch (e) {
+        handleErr(e);
+        if (isNew && angelegt) { S.maengel = null; render(); } // Mangel ist schon da, nur das Foto fehlt
+        return false;
+      }
     } }]);
 }
 
@@ -487,7 +500,7 @@ async function loadNutzung() {
 }
 
 function nutzungDialog(nr, letzte) {
-  const zahl = (v) => h('input', { type: 'text', inputmode: 'decimal', value: v == null ? '' : String(v), style: 'width:5em' });
+  const zahl = (v) => h('input', { type: 'text', inputmode: 'decimal', value: v === '' ? '' : numIn(v), style: 'width:5em' });
   const f = { datum: h('input', { type: 'date', value: todayIso() }), anbau: zahl(letzte ? letzte.anbau : ''), erholung: zahl(letzte ? letzte.erholung : ''),
     bebauung: zahl(letzte ? letzte.bebauung : ''), notiz: h('input', { type: 'text', maxlength: 200, placeholder: 'z. B. Rasen statt Beete hinter der Laube' }) };
   const summe = h('b', null);
@@ -518,7 +531,7 @@ function nutzungKarte() {
   if (S.nutzung == null) { if (!S.nutzungLoading) loadNutzung(); return null; }
   const l = S.nutzung;
   const geschaetzt = l.filter((z) => z.letzte), unter = l.filter((z) => z.unterDrittel);
-  const balken = (n) => h('div', { class: 'nutzung-balken', title: `Anbau ${n.anbau} % · Erholung ${n.erholung} % · Bebauung ${n.bebauung} %` },
+  const balken = (n) => h('div', { class: 'nutzung-balken', title: `Anbau ${nfFlex.format(n.anbau)} % · Erholung ${nfFlex.format(n.erholung)} % · Bebauung ${nfFlex.format(n.bebauung)} %` },
     h('span', { class: 'n-anbau', style: `width:${n.anbau}%` }), h('span', { class: 'n-erholung', style: `width:${n.erholung}%` }), h('span', { class: 'n-bebauung', style: `width:${n.bebauung}%` }),
     h('i', { class: 'n-drittel' }));
   const schaetzen = async (z) => { if (await nutzungDialog(z.gartennr, z.letzte)) { S.nutzung = null; render(); } };
@@ -531,7 +544,7 @@ function nutzungKarte() {
       h('thead', null, h('tr', null, ['Garten', 'Pächter', 'Aufteilung', 'Anbau', 'Geschätzt', ''].map((x) => h('th', null, x)))),
       h('tbody', null, l.map((z) => h('tr', null, h('td', null, z.gartennr), h('td', null, z.name),
         h('td', { style: 'min-width:180px' }, z.letzte ? balken(z.letzte) : h('span', { class: 'hint' }, 'noch nicht geschätzt')),
-        h('td', { class: 'num' }, z.letzte ? [`${z.letzte.anbau} %`, z.unterDrittel ? h('span', { class: 'badge warn', style: 'margin-left:6px' }, 'unter ⅓') : null] : '–'),
+        h('td', { class: 'num' }, z.letzte ? [`${nfFlex.format(z.letzte.anbau)} %`, z.unterDrittel ? h('span', { class: 'badge warn', style: 'margin-left:6px' }, 'unter ⅓') : null] : '–'),
         h('td', { class: 'klein' }, z.letzte ? deDate(z.letzte.datum) : ''),
         h('td', null, h('button', { class: 'btn small', onclick: () => schaetzen(z) }, 'Schätzen'))))))));
 }
@@ -546,17 +559,19 @@ async function begehungDurchfuehren() {
   const datum = todayIso();
   const frist = isoInTagen(14);
   const box = h('div');
+  let sichern = async () => true; // speichert den gerade angezeigten Garten, auch bei »Zurück« und »Beenden«
   const zeichne = () => {
     const z = nutzung[i];
     const alt = offen.filter((m) => m.gartennr === z.gartennr);
     const arten = MANGEL_ARTEN.map((a) => ({ art: a, cb: h('input', { type: 'checkbox' }), text: h('input', { type: 'text', maxlength: 300, placeholder: 'Was ist zu tun?', style: 'display:none;width:100%' }) }));
     arten.forEach((a) => a.cb.addEventListener('change', () => { a.text.style.display = a.cb.checked ? '' : 'none'; if (a.cb.checked) a.text.focus(); }));
-    const zahl = (v) => h('input', { type: 'text', inputmode: 'decimal', value: v == null ? '' : String(v), style: 'width:5em' });
+    const zahl = (v) => h('input', { type: 'text', inputmode: 'decimal', value: v === '' ? '' : numIn(v), style: 'width:5em' });
     const l = z.letzte;
     const nf = { anbau: zahl(l ? l.anbau : ''), erholung: zahl(l ? l.erholung : ''), bebauung: zahl(l ? l.bebauung : '') };
     const speichern = async () => {
       // erst die Nutzung (wird vom Server geprüft), dann die Mängel; gespeicherte Mängel verlieren ihr Häkchen,
       // damit ein erneuter Versuch nach einem Fehler nichts doppelt anlegt
+      const l = z.letzte; // neu lesen: nach dem ersten Speichern steht hier schon der neue Stand
       try {
         const w = Object.fromEntries(Object.entries(nf).map(([k, el]) => [k, el.value.trim() === '' ? null : parseNum(el.value)]));
         if (Object.values(w).some((v) => Number.isNaN(v))) { toast('Bitte die Nutzung in Prozent als Zahl eintragen.', 'err'); return false; }
@@ -574,8 +589,14 @@ async function begehungDurchfuehren() {
       } catch (e) { handleErr(e); return false; }
       return true;
     };
-    const gehe = async (schritt, sichern) => {
-      if (sichern && !(await speichern())) return;
+    let laeuft = false;
+    sichern = async () => {
+      if (laeuft) return false; // Doppelklick
+      laeuft = true;
+      try { return await speichern(); } finally { laeuft = false; }
+    };
+    const gehe = async (schritt) => {
+      if (!(await sichern())) return;
       i = Math.min(nutzung.length - 1, Math.max(0, i + schritt));
       zeichne();
     };
@@ -589,15 +610,15 @@ async function begehungDurchfuehren() {
       h('div', { class: 'toolbar' }, h('label', null, 'Anbau ', nf.anbau), h('label', null, 'Erholung ', nf.erholung), h('label', null, 'Bebauung ', nf.bebauung),
         l ? h('span', { class: 'hint' }, `zuletzt ${deDate(l.datum)}`) : null),
       h('div', { class: 'toolbar', style: 'margin-top:14px' },
-        h('button', { class: 'btn', disabled: i === 0, onclick: () => gehe(-1, false) }, '← Zurück'),
+        h('button', { class: 'btn', disabled: i === 0, onclick: () => gehe(-1) }, '← Zurück'),
         h('div', { class: 'spacer' }),
-        h('button', { class: 'btn primary', onclick: async () => { if (letzter) { if (await speichern()) { box.replaceChildren(h('p', null, h('b', null, 'Begehung abgeschlossen.'), ` ${gespeichert} Mängel eingetragen.`)); } } else gehe(1, true); } },
+        h('button', { class: 'btn primary', onclick: async () => { if (letzter) { if (await sichern()) { box.replaceChildren(h('p', null, h('b', null, 'Begehung abgeschlossen.'), ` ${anz(gespeichert, 'Mangel', 'Mängel')} eingetragen.`)); } } else await gehe(1); } },
           letzter ? 'Speichern und abschließen' : 'Speichern und weiter →')),
       h('p', { class: 'hint' }, `Neue Mängel bekommen die Frist ${deDate(frist)}. Ohne Häkchen und ohne Änderung wird nichts gespeichert.`)).childNodes);
   };
   zeichne();
-  await breiterDialog(`Begehung am ${deDate(datum)}`, box, [{ label: 'Beenden', value: true }]);
-  if (gespeichert) toast(`${gespeichert} Mängel eingetragen`, 'ok');
+  await breiterDialog(`Begehung am ${deDate(datum)}`, box, [{ label: 'Beenden', value: true, action: () => sichern() }]);
+  if (gespeichert) toast(`${anz(gespeichert, 'Mangel', 'Mängel')} eingetragen`, 'ok');
   S.maengel = null; S.nutzung = null; S.aufgaben = null;
   render();
 }
