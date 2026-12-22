@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -139,8 +141,11 @@ func classify(n string) field {
 	return fNone
 }
 
+// tausenderpunkt: »1.234« ist deutsch für 1234; »0.035« und »12.5« bleiben Kommazahlen.
+var tausenderpunkt = regexp.MustCompile(`^-?[1-9]\d{0,2}(\.\d{3})+$`)
+
 // parseNumber liest Zahlen. raw=true: Excel-Rohwert (Punkt = Dezimaltrenner).
-// raw=false: deutsche Schreibweise (1.234,56 oder 1234,5), zur Not auch 12.5.
+// raw=false: deutsche Schreibweise (1.234,56 oder 1234,5; 1.234 = tausend…), zur Not auch 12.5 – wie parseNum in web/app.js.
 func parseNumber(s string, raw bool) (float64, bool) {
 	s = strings.TrimSpace(s)
 	s = strings.NewReplacer("€", "", "m²", "", "m³", "", "kWh", "", " ", "", " ", "").Replace(s)
@@ -152,7 +157,7 @@ func parseNumber(s string, raw bool) (float64, bool) {
 		if strings.Contains(s, ",") {
 			s = strings.ReplaceAll(s, ".", "")
 			s = strings.Replace(s, ",", ".", 1)
-		} else if strings.Count(s, ".") > 1 {
+		} else if tausenderpunkt.MatchString(s) || strings.Count(s, ".") > 1 {
 			s = strings.ReplaceAll(s, ".", "")
 		}
 	}
@@ -286,15 +291,30 @@ func parseImport(table [][]string, raw bool, st Settings, existing []Paechter) (
 				row.Warnungen = append(row.Warnungen, "Gartengröße nicht lesbar")
 			}
 		}
+		// Welche Umlage-Spalte hat in dieser Zeile einen lesbaren Wert? Nur dann ändert das Einlesen die Umlage;
+		// eine leere oder unlesbare Zelle lässt sie stehen wie jede andere Angabe auch.
+		umlageFeld := ""
 		if u := get(fUmlageAbw); u != "" {
 			if v, ok := parseNumber(u, raw); ok && validNum(v) {
-				p.UmlageAbweichend = &v
+				p.UmlageAbweichend, umlageFeld = &v, names[fUmlageAbw]
+			} else {
+				row.Warnungen = append(row.Warnungen, "Wert nicht lesbar: "+names[fUmlageAbw])
 			}
-		} else if u := get(fUmlage); u != "" {
-			if v, ok := parseNumber(u, raw); ok && validNum(v) && math.Abs(v-st.UmlageStandard) > 0.004 {
-				p.UmlageAbweichend = &v
+		} else if u := get(fUmlage); u != "" && !present[fUmlageAbw] {
+			// Gibt es eine Spalte »Umlage abweichend«, ist »Umlage« die berechnete Spalte der Jahresübersicht (bei
+			// einer Schlussrechnung 0 €) und keine Eingabe
+			if v, ok := parseNumber(u, raw); ok && validNum(v) {
+				umlageFeld = names[fUmlage]
+				if math.Abs(v-st.UmlageStandard) > 0.004 {
+					p.UmlageAbweichend = &v
+				}
+			} else {
+				row.Warnungen = append(row.Warnungen, "Wert nicht lesbar: "+names[fUmlage])
 			}
 		}
+		row.Felder = slices.DeleteFunc(slices.Clone(felder), func(f string) bool {
+			return (f == names[fUmlageAbw] || f == names[fUmlage]) && f != umlageFeld
+		})
 		if p.Email != "" && !emailGueltig(p.Email) {
 			row.Warnungen = append(row.Warnungen, "E-Mail-Adresse »"+p.Email+"« nicht lesbar – bitte von Hand nachtragen")
 			p.Email = ""
@@ -331,6 +351,8 @@ func parseImport(table [][]string, raw bool, st Settings, existing []Paechter) (
 				if v, ok := parseNumber(s, raw); ok && validNum(v) {
 					*dst = v
 					anyA = true
+				} else {
+					row.Warnungen = append(row.Warnungen, "Wert nicht lesbar: "+names[f])
 				}
 			}
 		}
@@ -365,9 +387,14 @@ func parseImport(table [][]string, raw bool, st Settings, existing []Paechter) (
 // parseCSV liest CSV/TXT-Dateien (Trennzeichen ; , oder Tab).
 func parseCSV(data []byte) ([][]string, error) {
 	text := decodeText(data)
-	first := text
-	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
-		first = text[:i]
+	// Trennzeichen aus der Kopfzeile ablesen; davor kann ein Titel stehen (»Pächterliste, Stand 1.3.«)
+	zeilen := strings.SplitN(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n", 16)
+	first := zeilen[0]
+	for _, z := range zeilen[:min(len(zeilen), 15)] {
+		if k := strings.ToLower(z); strings.Contains(k, "mitgl") && strings.Contains(k, "name") {
+			first = z
+			break
+		}
 	}
 	delim := ';'
 	best := strings.Count(first, ";")

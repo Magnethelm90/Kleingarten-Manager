@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -52,7 +53,7 @@ func (a *App) handlePachtgrenze(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Quelle = trim(in.Quelle, 120)
 		a.st.d.Pachtgrenze = in
-		a.st.audit("Pachtobergrenze: ortsübliche Pacht %s €/m²", fmtFlex(in.ErwerbsobstbauJeQm))
+		a.st.audit("Pachtobergrenze: ortsübliche Pacht %s €/m²", fmtSatz(in.ErwerbsobstbauJeQm))
 		a.speichernUndAntworten(w, a.st.pachtgrenzeLocked())
 		return
 	}
@@ -62,7 +63,16 @@ func (a *App) handlePachtgrenze(w http.ResponseWriter, r *http.Request) {
 func (s *Store) pachtgrenzeAufgabenLocked(_ time.Time, add func(stufe, titel, text, ziel, knopf string)) {
 	if g := s.pachtgrenzeLocked(); g.Ueber {
 		add("warn", "Pacht über der gesetzlichen Höchstgrenze",
-			fmt.Sprintf("Der Pachtsatz von %s €/m² liegt über dem Vierfachen der ortsüblichen Pacht (%s €/m², § 5 BKleingG).", fmtFlex(g.PachtJeQm), fmtFlex(*g.Hoechst)),
+			fmt.Sprintf("Der Pachtsatz von %s €/m² liegt über dem Vierfachen der ortsüblichen Pacht (%s €/m², § 5 BKleingG).", fmtSatz(g.PachtJeQm), fmtSatz(*g.Hoechst)),
 			"admin:einstellungen:pacht", "Pachtobergrenze")
 	}
+}
+
+// fmtSatz zeigt Sätze in €/m² mit bis zu 4 Nachkommastellen (0,035 statt gerundet 0,04), ohne unnötige Nullen.
+func fmtSatz(x float64) string {
+	s := fmtNum(x, 4)
+	if strings.Contains(s, ",") {
+		s = strings.TrimSuffix(strings.TrimRight(s, "0"), ",")
+	}
+	return s
 }

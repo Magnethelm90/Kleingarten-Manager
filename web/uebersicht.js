@@ -81,7 +81,7 @@ async function tourGo(i) {
   S.tour = { i };
   const step = TOUR[i];
   if (step.gehe) step.gehe();
-  if ((S.tab === 'admin' || S.tab === 'uebersicht') && S.year !== S.state.currentYear) S.year = S.state.currentYear;
+  if (ohneJahresauswahl()) S.year = S.state.currentYear;
   await reload();
 }
 
@@ -216,8 +216,17 @@ const ZOOM_STUFEN = [0.9, 1, 1.15, 1.3, 1.5];
 function zoomLaden() {
   try { const v = Number(localStorage.getItem('kgm-zoom')); return ZOOM_STUFEN.includes(v) ? v : 1; } catch (e) { return 1; }
 }
+const anzeigeZoom = () => Number(document.documentElement.style.zoom) || 1;
+// Bei vergrößerter Anzeige rechnet der Browser »vh« und »vw« mit hoch: Fenstermaße dann selbst eintragen (siehe style.css).
+function fensterMasse() {
+  const z = anzeigeZoom(), stil = document.documentElement.style;
+  const masse = { '--fh': window.innerHeight, '--fhd': window.innerHeight, '--fw': window.innerWidth };
+  for (const [name, px] of Object.entries(masse)) { if (z === 1) stil.removeProperty(name); else stil.setProperty(name, px / z + 'px'); }
+}
+window.addEventListener('resize', fensterMasse);
 function zoomSetzen(v) {
   document.documentElement.style.zoom = v === 1 ? '' : String(v);
+  fensterMasse();
   try { localStorage.setItem('kgm-zoom', String(v)); } catch (e) { /* ohne Speicher nur für diese Sitzung */ }
 }
 function zoomKnoepfe() {
@@ -384,7 +393,7 @@ async function probierDialog() {
   const wahl = await modal('Probier es aus', h('div', null,
     h('p', { class: 'hint' }, 'Drei kurze Aufgaben, um das Programm kennenzulernen. Die Beispieldaten kannst du jederzeit entfernen.'),
     h('ol', { class: 'probier' }, AUFGABEN.map((a) => h('li', null, h('strong', null, a[0]), h('div', { class: 'hint' }, a[1]))))),
-    [{ label: 'Schließen' }, ...AUFGABEN.map((a, i) => ({ label: a[2], value: String(i), primary: i === 0 }))]);
+    [{ label: 'Schließen' }, ...AUFGABEN.map((a, i) => ({ label: a[2], value: String(i), cls: i === 0 ? 'primary' : '' }))]);
   const n = Number(wahl);
   if (wahl !== undefined && wahl !== null && wahl !== '' && AUFGABEN[n]) { AUFGABEN[n][3](); await reload(); }
 }
@@ -440,6 +449,7 @@ async function abgleichDialog() {
   datei.addEventListener('change', async () => {
     const f = datei.files[0];
     if (!f) return;
+    datei.value = ''; // dieselbe Datei darf noch einmal gewählt werden
     ergebnisBox.replaceChildren(h('p', { class: 'hint' }, 'Ich schaue mir die Datei an …'));
     let inhalt;
     try { inhalt = JSON.parse(await f.text()); } catch (e) { ergebnisBox.replaceChildren(h('div', { class: 'banner err' }, 'Die Datei lässt sich nicht lesen. Ist es die Abgleich-Datei vom anderen Rechner?')); return; }

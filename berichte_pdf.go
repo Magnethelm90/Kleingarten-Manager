@@ -123,9 +123,10 @@ func (a *App) kostenvergleichPDF(r *http.Request) ([]byte, string, error) {
 
 func (a *App) wartungPDF(r *http.Request) ([]byte, string, error) {
 	a.st.mu.Lock()
-	res := a.wartungLocked(time.Now())
+	st := a.wartungStandLocked()
 	s := a.st.d.Settings
 	a.st.mu.Unlock()
+	res := wartungPruefen(st, time.Now())
 	pdf := neuesPDF(s, "Wartungs-Check", false)
 	pdf.AddPage()
 	zeichneKopf(pdf, s)

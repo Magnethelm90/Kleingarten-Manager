@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -224,7 +225,7 @@ func (s *Store) pruefeEmpfaenger(in *uebergabeEingabe) (string, error) {
 		return "", bad("Pächter nicht gefunden")
 	}
 	if in.Name == "" {
-		return "", bad("Bitte angeben, wer den Schlüssel bekommt")
+		return "", bad("Bitte einen Pächter auswählen oder einen Namen eintragen")
 	}
 	return in.Name, nil
 }
@@ -492,26 +493,32 @@ func (s *Store) inventarAufgabenLocked(heute time.Time, add func(stufe, titel, t
 // »bei gelöschter Person« sichtbar, damit er nicht vergessen wird).
 func (d *Data) inventarPersonEntfernen(id string) bool {
 	changed := false
-	verlauf := func(l []Vorgang) {
-		for i := range l {
-			if l[i].PaechterID == id {
-				l[i].PaechterID, l[i].Name, changed = "", geloeschtePerson, true
+	// neue Liste statt Ändern an Ort und Stelle (Kopien eines Schlüssels teilen sich sonst den Verlauf)
+	verlauf := func(l []Vorgang) []Vorgang {
+		if !slices.ContainsFunc(l, func(v Vorgang) bool { return v.PaechterID == id }) {
+			return l
+		}
+		neu := slices.Clone(l)
+		for i := range neu {
+			if neu[i].PaechterID == id {
+				neu[i].PaechterID, neu[i].Name, changed = "", geloeschtePerson, true
 			}
 		}
+		return neu
 	}
 	for i := range d.Schluessel {
 		k := &d.Schluessel[i]
 		if k.PaechterID == id {
 			k.PaechterID, k.Inhaber, changed = "", geloeschtePerson, true
 		}
-		verlauf(k.Verlauf)
+		k.Verlauf = verlauf(k.Verlauf)
 	}
 	for i := range d.Geraete {
 		g := &d.Geraete[i]
 		if g.PaechterID == id {
 			g.PaechterID, g.Entleiher, changed = "", geloeschtePerson, true
 		}
-		verlauf(g.Verlauf)
+		g.Verlauf = verlauf(g.Verlauf)
 	}
 	return changed
 }

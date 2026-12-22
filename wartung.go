@@ -66,25 +66,43 @@ func beschreibbar(dir string) bool {
 	return os.Remove(name) == nil
 }
 
-// wartungLocked führt die Prüfungen aus. Der Aufrufer hält s.mu; a liefert Passwort-Stand.
-func (a *App) wartungLocked(jetzt time.Time) wartungErgebnis {
-	s := a.st
+// wartungStand: was die Prüfung aus den Daten braucht. Wird unter s.mu kopiert; die langsamen
+// Dateizugriffe (ganzer Datenordner, USB-Stick, Netzlaufwerk) laufen danach ohne Sperre.
+type wartungStand struct {
+	dir, backupDir, zweite    string
+	probe                     *Wiederherstellungsprobe
+	passwort, allesGeschuetzt bool
+}
+
+// wartungStandLocked kopiert den Stand. Der Aufrufer hält s.mu.
+func (a *App) wartungStandLocked() wartungStand {
+	st := wartungStand{dir: a.st.dir, backupDir: a.st.backupDir(), zweite: strings.TrimSpace(a.st.d.Settings.ZweiteSicherung),
+		passwort: a.hasPassword(), allesGeschuetzt: a.st.d.AllesGeschuetzt}
+	if p := a.st.d.Probe; p != nil {
+		kopie := *p
+		st.probe = &kopie
+	}
+	return st
+}
+
+// wartungPruefen führt die Prüfungen aus (ohne Sperre).
+func wartungPruefen(st wartungStand, jetzt time.Time) wartungErgebnis {
 	var z []wartungZeile
 	add := func(titel, stufe, text string) { z = append(z, wartungZeile{titel, stufe, text}) }
 
-	if beschreibbar(s.dir) {
-		add("Datenordner", "ok", "Der Datenordner ist beschreibbar: "+s.dir)
+	if beschreibbar(st.dir) {
+		add("Datenordner", "ok", "Der Datenordner ist beschreibbar: "+st.dir)
 	} else {
-		add("Datenordner", "err", "In den Datenordner lässt sich nicht schreiben. Änderungen gehen verloren: "+s.dir)
+		add("Datenordner", "err", "In den Datenordner lässt sich nicht schreiben. Änderungen gehen verloren: "+st.dir)
 	}
-	low := strings.ToLower(s.dir)
+	low := strings.ToLower(st.dir)
 	for _, w := range []string{"onedrive", "dropbox", "google drive", "googledrive", "icloud", "nextcloud"} {
 		if strings.Contains(low, w) {
 			add("Synchronisierter Ordner", "warn", "Der Datenordner liegt in einem Cloud-Ordner ("+w+"). Dann liegen Mitgliederdaten außerhalb des Vereins, und gleichzeitiges Arbeiten auf zwei Rechnern kann Daten überschreiben.")
 			break
 		}
 	}
-	b, n, abgebrochen := ordnerGroesse(s.dir)
+	b, n, abgebrochen := ordnerGroesse(st.dir)
 	switch {
 	case b >= wartungGrosserOrdner:
 		add("Größe des Datenordners", "warn", fmt.Sprintf("%s in %d Dateien – ungewöhnlich groß. Alte Sicherungen, Vereinsakten oder Belege prüfen.", groesseKurz(b), n))
@@ -96,7 +114,7 @@ func (a *App) wartungLocked(jetzt time.Time) wartungErgebnis {
 		add("Größe des Datenordners", "ok", t)
 	}
 
-	name, zeit := neuesteSicherungIn(s.backupDir())
+	name, zeit := neuesteSicherungIn(st.backupDir)
 	switch {
 	case name == "":
 		add("Sicherung", "err", "Es gibt noch keine Sicherung im Datenordner.")
@@ -105,7 +123,7 @@ func (a *App) wartungLocked(jetzt time.Time) wartungErgebnis {
 	default:
 		add("Sicherung", "ok", "Die letzte Sicherung ist vom "+zeit.Format("02.01.2006")+".")
 	}
-	if dir := strings.TrimSpace(s.d.Settings.ZweiteSicherung); dir == "" {
+	if dir := st.zweite; dir == "" {
 		add("Zweiter Sicherungsordner", "warn", "Nicht eingerichtet. Ein USB-Stick oder Netzlaufwerk schützt bei einem Festplattenschaden.")
 	} else if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		add("Zweiter Sicherungsordner", "err", "Der Ordner ist nicht erreichbar (USB-Stick nicht eingesteckt?): "+dir)
@@ -115,18 +133,18 @@ func (a *App) wartungLocked(jetzt time.Time) wartungErgebnis {
 		add("Zweiter Sicherungsordner", "ok", "Erreichbar und beschreibbar.")
 	}
 	switch {
-	case s.d.Probe == nil:
+	case st.probe == nil:
 		add("Wiederherstellungs-Probe", "warn", "Noch nie getestet, ob sich die Sicherungen einlesen lassen.")
-	case !s.d.Probe.Ok:
-		add("Wiederherstellungs-Probe", "err", "Die letzte Probe vom "+germanDate(s.d.Probe.Datum)+" ist fehlgeschlagen.")
-	case tageBis(jetzt, s.d.Probe.Datum) < -probeIntervallTage:
-		add("Wiederherstellungs-Probe", "warn", "Die letzte Probe ist über "+fmt.Sprint(probeIntervallTage)+" Tage her ("+germanDate(s.d.Probe.Datum)+").")
+	case !st.probe.Ok:
+		add("Wiederherstellungs-Probe", "err", "Die letzte Probe vom "+germanDate(st.probe.Datum)+" ist fehlgeschlagen.")
+	case tageBis(jetzt, st.probe.Datum) < -probeIntervallTage:
+		add("Wiederherstellungs-Probe", "warn", "Die letzte Probe ist über "+fmt.Sprint(probeIntervallTage)+" Tage her ("+germanDate(st.probe.Datum)+").")
 	default:
-		add("Wiederherstellungs-Probe", "ok", "Zuletzt am "+germanDate(s.d.Probe.Datum)+" bestanden.")
+		add("Wiederherstellungs-Probe", "ok", "Zuletzt am "+germanDate(st.probe.Datum)+" bestanden.")
 	}
-	if a.hasPassword() {
+	if st.passwort {
 		t := "Ein Admin-Passwort ist gesetzt."
-		if !s.d.AllesGeschuetzt {
+		if !st.allesGeschuetzt {
 			t += " Zählerstände und Termine sind ohne Anmeldung sichtbar; mit »Alles nur mit Anmeldung« lässt sich das schließen."
 		}
 		add("Zugriffsschutz", "ok", t)
@@ -148,7 +166,8 @@ func (a *App) wartungLocked(jetzt time.Time) wartungErgebnis {
 
 func (a *App) handleWartung(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
-	res := a.wartungLocked(time.Now())
+	st := a.wartungStandLocked()
 	a.st.mu.Unlock()
+	res := wartungPruefen(st, time.Now())
 	writeJSON(w, 200, res)
 }

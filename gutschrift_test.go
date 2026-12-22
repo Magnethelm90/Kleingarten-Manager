@@ -78,7 +78,7 @@ func TestGutschrift(t *testing.T) {
 		t.Errorf("Rücknahme: %d, %d", c, len(r.Gutschriften))
 	}
 	// Datenschutz: Freitext verschwindet bei Bereinigung
-	r.gutschriftGruendeLeeren()
+	r.gutschriftGruendeLeeren(fristAbgelaufenText)
 	if r.Gutschriften[0].Grund != fristAbgelaufenText || r.Gutschriften[0].Betrag != 30 {
 		t.Errorf("bereinigt: %+v", r.Gutschriften[0])
 	}

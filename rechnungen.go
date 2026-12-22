@@ -60,6 +60,9 @@ type Rechnung struct {
 
 	// Ratenplan: vereinbarte Teilzahlungen (siehe ratenplan.go); leer = alles zum Zahlungsziel
 	Ratenplan []Rate `json:"ratenplan,omitempty"`
+
+	// Einzug: steht auf der Rechnung statt der Bitte um Überweisung (siehe einzug.go); festgeschrieben beim Ausstellen
+	Einzug *Einzug `json:"einzug,omitempty"`
 }
 
 // Mahnung vermerkt, wann welche Stufe erstellt und bis wann Zahlung verlangt wurde.
@@ -109,6 +112,7 @@ type archiveEntry struct {
 	Mahnungen     []Mahnung    `json:"mahnungen,omitempty"`
 	Gutschriften  []Gutschrift `json:"gutschriften,omitempty"`
 	Ratenplan     []Rate       `json:"ratenplan,omitempty"`
+	Einzug        bool         `json:"einzug,omitempty"` // offen und wird nach heutigem Stand per Lastschrift eingezogen
 }
 
 func archiveEntryFrom(r *Rechnung) archiveEntry {
@@ -142,12 +146,15 @@ func (s *Store) archiveAllLocked() []archiveEntry {
 // offeneAndererJahreLocked liefert alle noch nicht voll bezahlten, gültigen Rechnungen (ohne Guthaben)
 // der Jahre außer year, ältestes Jahr zuerst. Der Aufrufer hält s.mu.
 func (s *Store) offeneAndererJahreLocked(year int) []archiveEntry {
+	heute := time.Now()
 	out := []archiveEntry{}
 	for _, r := range s.d.Rechnungen {
 		if r.Jahr == year || r.Status != statusGueltig || r.Result.Gesamt < 0 || r.Bereinigt || openAmount(r) <= 0.004 {
 			continue
 		}
-		out = append(out, archiveEntryFrom(r))
+		e := archiveEntryFrom(r)
+		e.Einzug = s.rechnungsEinzugLocked(r, heute) != nil
+		out = append(out, e)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Jahr != out[j].Jahr {
@@ -161,6 +168,7 @@ func (s *Store) offeneAndererJahreLocked(year int) []archiveEntry {
 // archiveViewLocked liefert die gültigen Rechnungen je Pächter und das Archiv
 // des Jahres. Der Aufrufer hält s.mu.
 func (s *Store) archiveViewLocked(v yearView) (map[string]issuedInfo, []archiveEntry) {
+	heute := time.Now()
 	issued := map[string]issuedInfo{}
 	archive := []archiveEntry{}
 	pByID := map[string]Paechter{}
@@ -171,7 +179,10 @@ func (s *Store) archiveViewLocked(v yearView) (map[string]issuedInfo, []archiveE
 		if r.Jahr != v.Jahr {
 			continue
 		}
-		archive = append(archive, archiveEntryFrom(r))
+		einzug := s.rechnungsEinzugLocked(r, heute) != nil
+		eintrag := archiveEntryFrom(r)
+		eintrag.Einzug = einzug
+		archive = append(archive, eintrag)
 		if r.Status != statusGueltig {
 			continue
 		}
@@ -184,7 +195,9 @@ func (s *Store) archiveViewLocked(v yearView) (map[string]issuedInfo, []archiveE
 			}
 			info.Geaendert = !reflect.DeepEqual(r.Settings, vs) ||
 				!reflect.DeepEqual(aufRechnung(r.Paechter), aufRechnung(p)) ||
-				!reflect.DeepEqual(r.Ablesung, v.Ablesungen[r.PaechterID])
+				!reflect.DeepEqual(r.Ablesung, v.Ablesungen[r.PaechterID]) ||
+				// die Rechnung kündigt einen Einzug an, das Mandat gilt aber nicht mehr
+				(r.Einzug != nil && openAmount(r) > 0.005 && len(r.Ratenplan) == 0 && s.einzugLocked(r.PaechterID, r.Settings.Zahlungsziel, heute) == nil)
 		} else {
 			info.Geaendert = true // Pächter wurde inzwischen gelöscht
 		}
@@ -248,6 +261,20 @@ type issueSkip struct {
 	Reason string `json:"reason"`
 }
 
+// ersetzenGesperrt: Zahlung und Gutschriften wandern beim Neu-Ausstellen auf die neue Rechnung. Wird aus einer bezahlten
+// Forderung ein Guthaben (oder umgekehrt), zählte die Kasse die Zahlung mit falschem Vorzeichen; ist die neue Rechnung
+// kleiner als die Gutschriften, bliebe ein negativer Betrag. Dann lieber nicht ersetzen. Leer = erlaubt.
+func ersetzenGesperrt(alt *Rechnung, neu float64) string {
+	gs := gutschriftSumme(alt)
+	switch {
+	case (alt.Result.Gesamt < 0) != (neu < 0) && paidAmount(alt) > 0:
+		return fmt.Sprintf("ist schon mit %s als bezahlt vermerkt, neu ergäben sich %s. Bitte stattdessen eine Gutschrift schreiben oder zuerst die Zahlung zurücknehmen", fmtEUR(paidAmount(alt)), fmtEUR(neu))
+	case gs > 0 && neu < gs:
+		return fmt.Sprintf("hat schon Gutschriften über %s, neu ergäben sich nur %s. Bitte zuerst die Gutschrift zurücknehmen", fmtEUR(gs), fmtEUR(neu))
+	}
+	return ""
+}
+
 // handleIssue stellt Rechnungen aus: Werte einfrieren, PDF-Datei schreiben,
 // Eintrag im Archiv speichern.
 func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +296,7 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 		ab  Ablesung
 		set Settings
 		res Result
+		ein *Einzug
 	}
 	var jobs []job
 	skipped := []issueSkip{}
@@ -294,13 +322,23 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 			skipped = append(skipped, issueSkip{label, res.Status})
 			continue
 		}
-		if old := a.st.validInvoiceLocked(year, p.ID); old != nil && !req.Replace {
-			if len(want) > 0 {
-				skipped = append(skipped, issueSkip{label, "ist schon ausgestellt"})
+		if old := a.st.validInvoiceLocked(year, p.ID); old != nil {
+			if !req.Replace {
+				if len(want) > 0 {
+					skipped = append(skipped, issueSkip{label, "ist schon ausgestellt"})
+				}
+				continue
 			}
-			continue
+			if grund := ersetzenGesperrt(old, res.Gesamt); grund != "" {
+				skipped = append(skipped, issueSkip{label, grund})
+				continue
+			}
 		}
-		jobs = append(jobs, job{p: p, ab: ab, set: schlussSettings(v.Settings, ab, time.Now()), res: res})
+		j := job{p: p, ab: ab, set: schlussSettings(v.Settings, ab, time.Now()), res: res}
+		if res.Gesamt > 0 {
+			j.ein = a.st.einzugLocked(p.ID, j.set.Zahlungsziel, time.Now())
+		}
+		jobs = append(jobs, j)
 	}
 	a.st.mu.Unlock()
 
@@ -317,7 +355,7 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 	var made []done
 	names := []string{}
 	for _, j := range jobs {
-		pdf, err := buildInvoice(j.set, j.p, j.ab, j.res)
+		pdf, err := buildInvoice(j.set, j.p, j.ab, j.res, j.ein)
 		if err != nil {
 			skipped = append(skipped, issueSkip{j.p.Mitgliedsnr + " " + j.p.Name, err.Error()})
 			continue
@@ -342,7 +380,7 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 			ID: newID(), Jahr: year, PaechterID: j.p.ID, Nummer: invoiceNumber(j.set, j.p), Version: version,
 			Status: statusGueltig, Ausgestellt: time.Now().Format(time.RFC3339),
 			Datei:    filepath.ToSlash(filepath.Join("Rechnungen", strconv.Itoa(year), name)),
-			Settings: j.set, Paechter: j.p, Ablesung: j.ab, Result: j.res,
+			Settings: j.set, Paechter: j.p, Ablesung: j.ab, Result: j.res, Einzug: j.ein,
 		}
 		made = append(made, done{rec})
 		names = append(names, name)
@@ -416,7 +454,7 @@ func (a *App) handleArchivePDF(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, apiError{http.StatusGone, "Die Aufbewahrungsfrist dieser Rechnung ist abgelaufen, der Personenbezug wurde entfernt"})
 		return
 	}
-	pdf, err := buildInvoice(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result)
+	pdf, err := buildInvoice(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result, rec.Einzug)
 	if err != nil {
 		writeErr(w, bad(err.Error()))
 		return
@@ -562,32 +600,47 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	if _, err := parseDate(in.Frist); err != nil || in.Frist < heute {
 		in.Frist = time.Now().AddDate(0, 0, 14).Format("2006-01-02")
 	}
+	// Die PDFs entstehen ohne Datensperre: deshalb Kopien der Rechnungen, keine Zeiger in die Daten
 	type mahnJob struct {
 		settings Settings
 		p        Paechter
-		rec      *Rechnung
+		rec      Rechnung
 		stufe    int
 	}
 	var jobs []mahnJob
+	schon := map[string]bool{}
+	ohneRate := 0
 	a.st.mu.Lock()
 	for _, id := range in.IDs {
+		if schon[id] {
+			continue // doppelt ausgewählt: nur eine Mahnung
+		}
+		schon[id] = true
 		for _, x := range a.st.d.Rechnungen {
 			if x.ID != id {
 				continue
 			}
-			if x.Status != statusGueltig {
+			if x.Status != statusGueltig || x.Bereinigt {
 				continue
 			}
 			if x.Result.Gesamt < 0 || openAmount(x) <= 0 {
 				continue // Guthaben oder schon vollständig bezahlt: keine Mahnung nötig
 			}
+			if faelligerBetrag(x, heute) <= 0.004 {
+				ohneRate++ // Ratenplan: noch keine Rate überfällig
+				continue
+			}
 			// Bankverbindung und Rechnungsdaten wie ausgestellt, die Brieftexte aber von heute (die Mahnung entsteht jetzt)
 			set := x.Settings
 			set.Brieftexte = a.st.d.Settings.Brieftexte
-			jobs = append(jobs, mahnJob{settings: set, p: x.Paechter, rec: x, stufe: x.naechsteMahnstufe()})
+			jobs = append(jobs, mahnJob{settings: set, p: a.st.mitAktuellerAnschriftLocked(x), rec: *x, stufe: x.naechsteMahnstufe()})
 		}
 	}
 	a.st.mu.Unlock()
+	if len(jobs) == 0 && ohneRate > 0 {
+		writeErr(w, bad("Nach dem Ratenplan ist noch keine Rate überfällig – es gibt nichts zu mahnen"))
+		return
+	}
 	if len(jobs) == 0 {
 		writeErr(w, bad("Für die Auswahl gibt es keine offene Forderung, die gemahnt werden kann"))
 		return
@@ -600,7 +653,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	}
 	var out []built
 	for _, j := range jobs {
-		pdf, err := buildMahnung(j.settings, j.p, j.rec, j.stufe, in.Frist)
+		pdf, err := buildMahnung(j.settings, j.p, &j.rec, j.stufe, in.Frist)
 		if err != nil {
 			writeErr(w, bad(j.p.Name+": "+err.Error()))
 			return
@@ -611,7 +664,9 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	if in.Vermerken {
 		a.st.mu.Lock()
 		for _, j := range jobs {
-			j.rec.Mahnungen = append(j.rec.Mahnungen, Mahnung{Stufe: j.stufe, Datum: heute, Frist: in.Frist})
+			if x := a.st.rechnungLocked(j.rec.ID); x != nil {
+				x.Mahnungen = append(x.Mahnungen, Mahnung{Stufe: j.stufe, Datum: heute, Frist: in.Frist})
+			}
 		}
 		a.st.audit("%d Mahnung(en) erstellt", len(jobs))
 		err := a.st.saveLocked()
@@ -682,14 +737,14 @@ func icsEscape(s string) string {
 // eines Jahres als Kalenderdatei (.ics) zum Import in den eigenen Kalender.
 func (a *App) handleICSExport(w http.ResponseWriter, r *http.Request) {
 	year := a.yearParam(r)
-	a.st.mu.Lock()
+	a.st.mu.Lock() // bis die Datei fertig ist: list zeigt auf die Rechnungen in den Daten
+	defer a.st.mu.Unlock()
 	var list []*Rechnung
 	for _, x := range a.st.d.Rechnungen {
 		if x.Jahr == year && x.Status == statusGueltig && x.Result.Gesamt >= 0 && openAmount(x) > 0 {
 			list = append(list, x)
 		}
 	}
-	a.st.mu.Unlock()
 	sort.SliceStable(list, func(i, j int) bool { return natLess(list[i].Paechter.Mitgliedsnr, list[j].Paechter.Mitgliedsnr) })
 
 	var b strings.Builder

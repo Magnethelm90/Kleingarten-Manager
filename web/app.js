@@ -73,7 +73,7 @@ const ICONS = {
 };
 
 // Leerer Zustand: Symbol, kurze Überschrift, Erklärung und – wo sinnvoll – der Knopf zum nächsten Schritt.
-// Illustrationen (3D-Renderings aus Blender, siehe docs/blender) für leere Seiten, je nach Thema
+// Strichzeichnungen (web/bilder) für leere Seiten, je nach Thema
 const ILLU = { personen: 'laube', karte: 'laube', kuendigung: 'laube', schluessel: 'laube', kalender: 'liste', stern: 'liste',
   rechnung: 'rechnung', euro: 'rechnung', kasse: 'rechnung', werkzeug: 'zaehler', zaehler: 'zaehler', warnung: 'baum', brief: 'liste', akte: 'liste', warteliste: 'liste' };
 function leer(ic, titel, text, knopf, onclick) {
@@ -119,12 +119,13 @@ const nfIn = ohneMinusNull(new Intl.NumberFormat('de-DE', { maximumFractionDigit
 const eur = (x) => nf2.format(x) + ' €';
 const numIn = (v) => (v == null ? '' : nfIn.format(v));
 
-// Zahlen deutsch oder englisch schreibbar: "2,5" "2.5" "1.234,5"; leer -> null; Unsinn -> NaN
+// Zahlen deutsch oder englisch schreibbar: "2,5" "2.5" "1.234,5" "1.234"; leer -> null; Unsinn -> NaN
 function parseNum(s) {
   s = String(s ?? '').trim().replace(/[€\s\u00a0]/g, '');
   if (s === '') return null;
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  // »1.234« ist die deutsche Schreibweise für eintausendzweihundertvierunddreißig, »0.035« und »12.5« bleiben Kommazahlen
+  else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s) || (s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
   if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(s)) return NaN;
   return Number(s);
 }
@@ -244,10 +245,15 @@ function geloeschtToast(r, was, neuLaden) {
 // Mehrere Einträge auf einmal in den Papierkorb legen; ein Rückgängig holt alle zurück.
 async function sammelLoeschen(pfade, was, neuLaden) {
   const ids = [];
-  try { for (const pfad of pfade) { const r = await api('DELETE', pfad); if (r && r.papierkorbId) ids.push(r.papierkorbId); } } catch (e) { handleErr(e); }
+  let fehler = null;
+  try { for (const pfad of pfade) { const r = await api('DELETE', pfad); if (r && r.papierkorbId) ids.push(r.papierkorbId); } } catch (e) { fehler = e; }
   await neuLaden();
+  if (fehler) handleErr(fehler);
+  if (fehler && !ids.length) return;
+  if (fehler) was = `${ids.length} von ${pfade.length}`;
   toast(`${was} gelöscht`, 'ok', ids.length ? { label: 'Rückgängig', fn: async () => {
-    try { for (const id of ids) await api('POST', `/api/admin/papierkorb/${encodeURIComponent(id)}/wiederherstellen`); toast('Wiederhergestellt', 'ok'); await neuLaden(); } catch (e) { handleErr(e); }
+    try { for (const id of ids) await api('POST', `/api/admin/papierkorb/${encodeURIComponent(id)}/wiederherstellen`); toast('Wiederhergestellt', 'ok'); } catch (e) { handleErr(e); }
+    await neuLaden();
   } } : null);
 }
 
@@ -285,19 +291,27 @@ function modal(title, body, buttons) {
     const dlg = h('dialog', { 'aria-labelledby': titelId });
     const vorher = document.activeElement;
     let gespeichert = false;
+    let zu = false;
     const close = (val) => {
+      if (zu) return;
+      zu = true;
       entwurfMerken();
       dlg.close(); dlg.remove(); resolve(val);
       // Fokus zurück an die Stelle, von der aus der Dialog geöffnet wurde (Tastaturbedienung).
       if (vorher && vorher.isConnected && typeof vorher.focus === 'function') vorher.focus();
     };
     const foot = h('div', { class: 'dfoot' });
+    let laeuft = false; // Doppelklick auf »Speichern« darf nicht zweimal speichern
     for (const b of buttons.filter(Boolean)) {
       foot.append(h('button', {
         class: 'btn ' + (b.cls || ''), type: 'button',
         onclick: async () => {
-          if (b.action && (await b.action()) === false) return;
-          if (b.action) gespeichert = true; // Knöpfe mit Aktion speichern oder verarbeiten die Eingaben
+          if (laeuft) return;
+          if (b.action) {
+            laeuft = true;
+            try { if ((await b.action()) === false) return; } catch (e) { handleErr(e); return; } finally { laeuft = false; }
+            gespeichert = true; // Knöpfe mit Aktion speichern oder verarbeiten die Eingaben
+          }
           close(b.value);
         },
       }, b.label));
@@ -403,6 +417,7 @@ async function load() {
 async function reload() {
   S.aufgaben = null; // »Was steht an?« nach jeder Änderung neu bestimmen
   S.schwundEingabe = null;
+  S.archivAlle = null; // Archivsuche: neu ausgestellte Rechnungen gehören dazu
   try { await load(); render(); } catch (e) { handleErr(e); }
 }
 
@@ -486,7 +501,7 @@ const navEintrag = (tab, adminTab) => NAV.flatMap((g) => g.items).find((x) => (x
 
 // Wechsel in einen Admin-Bereich: zwischengespeicherte Listen dieses Bereichs neu laden.
 function adminTabWaehlen(id) {
-  S.tab = 'admin'; S.adminTab = id; S.importPreview = null;
+  S.tab = 'admin'; S.adminTab = id; S.importPreview = null; S.esEntwurf = null;
   if (id === 'protokoll') S.protokoll = null;
   if (id === 'jahreswechsel') S.abschluss = null;
   if (id === 'jubilaeen') S.jubilaeen = null;
@@ -500,17 +515,21 @@ function adminTabWaehlen(id) {
   if (id === 'verwaltung') S.verw = null;
   if (id === 'haushalt') S.haushalt = null;
   if (id === 'einstellungen') S.pachtgrenze = null;
-  if (id === 'kassenbericht') { S.pruefung = null; S.barkasse = null; }
+  if (id === 'kassenbericht') { kasseVergessen(); S.barkasse = null; S.schwund = null; }
   if (id === 'sepa') { S.sepa = null; S.sepaVorschau = null; }
   if (id === 'vorauszahlung') S.vz = null;
   if (id === 'paechter') S.uebergaben = null;
 }
 
+// Seiten ohne Jahresauswahl zeigen immer das laufende Abrechnungsjahr.
+const ohneJahresauswahl = () => S.tab === 'admin' || S.tab === 'uebersicht' || S.tab === 'termine';
+// Zwischengespeicherte Karten der Übersicht neu laden (Kassenbestand, Besichtigungen, Jubiläen …).
+function uebersichtAuffrischen() { S.dashWarteliste = null; S.dashKasse = null; S.dashJubilaeen = null; S.aufgaben = null; S.vj = null; }
+
 async function navGeh(x) {
-  const st = S.state;
   if (x.admin) adminTabWaehlen(x.admin); else S.tab = x.tab;
-  if (x.tab === 'uebersicht') { S.dashWarteliste = null; S.aufgaben = null; S.vj = null; }
-  if ((S.tab === 'admin' || S.tab === 'uebersicht' || S.tab === 'termine') && S.year !== st.currentYear) S.year = st.currentYear;
+  if (x.tab === 'uebersicht') uebersichtAuffrischen();
+  if (ohneJahresauswahl()) S.year = S.state.currentYear;
   S.menueOffen = false;
   await reload();
   window.scrollTo(0, 0);
@@ -535,8 +554,8 @@ async function seiteZurueck() {
   if (!z) return;
   S.zurueckGeh = true;
   if (z.admin) adminTabWaehlen(z.admin); else S.tab = z.tab;
-  if (z.tab === 'uebersicht') { S.dashWarteliste = null; S.aufgaben = null; S.vj = null; }
-  if ((S.tab === 'admin' || S.tab === 'uebersicht' || S.tab === 'termine') && S.year !== S.state.currentYear) S.year = S.state.currentYear;
+  if (z.tab === 'uebersicht') uebersichtAuffrischen();
+  if (ohneJahresauswahl()) S.year = S.state.currentYear;
   S.menueOffen = false;
   await reload();
   S.zurueckGeh = false;
@@ -573,6 +592,9 @@ function seitenleiste(st) {
 
 function render() {
   const st = S.state;
+  // Sprung aus einem früheren Jahr (Suche, Anleitung, Knöpfe): Diese Seiten arbeiten mit dem laufenden Jahr.
+  // Sonst stünden z. B. in den Einstellungen die alten Preise und würden beim Speichern übernommen.
+  if (ohneJahresauswahl() && !st.gesperrt && st.year !== st.currentYear) { S.year = st.currentYear; reload(); return; }
   farbeAnwenden(st.settings.farbe);
   const app = document.getElementById('app');
   app.replaceChildren();
@@ -594,7 +616,7 @@ function render() {
     title: 'Abrechnungsjahr',
   }, st.years.map((y) => h('option', { value: y, selected: y === st.year },
     y === st.currentYear ? `${y} (aktuell)` : `${y} (abgeschlossen)`)));
-  if (S.tab === 'admin' || S.tab === 'uebersicht' || S.tab === 'termine') yearSel.disabled = true;
+  if (ohneJahresauswahl()) yearSel.disabled = true;
 
   if (!S.tourAutoChecked && istVollAdmin) {
     S.tourAutoChecked = true;

@@ -227,7 +227,7 @@ func (a *App) brieftextProbePDF(r *http.Request) ([]byte, string, error) {
 	heute := time.Now()
 	frist := heute.AddDate(0, 0, 14).Format("2006-01-02")
 	p := Paechter{Mitgliedsnr: "12", Name: "Erika Beispiel", Strasse: "Rosenweg 3", PLZOrt: "12345 Gartenstadt", Gartennr: "7", Versand: "Post"}
-	b := Bewerber{Name: "Hans Beispiel", Strasse: "Lindenstraße 5", PLZOrt: "12345 Gartenstadt", Seit: heute.AddDate(-2, 0, 0).Format("2006-01-02")}
+	b := Bewerber{Name: "Hans Beispiel", Strasse: "Lindenstraße 5", PLZOrt: "12345 Gartenstadt", Seit: monateDazu(heute, -24).Format("2006-01-02")}
 	name := "Probebrief_" + safeName(v.Titel, 40) + ".pdf"
 	var pdf []byte
 	var err error

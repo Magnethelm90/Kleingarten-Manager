@@ -72,6 +72,12 @@ func (a *App) handleBeschlussSpeichern(w http.ResponseWriter, r *http.Request) {
 	if in.Nummer == "" {
 		in.Nummer = a.st.beschlussNummerLocked(in)
 	}
+	for _, b := range a.st.d.Beschluesse { // jede Nummer im Beschlussbuch nur einmal
+		if b.ID != in.ID && strings.EqualFold(strings.TrimSpace(b.Nummer), in.Nummer) {
+			writeErr(w, bad("Die Nummer "+in.Nummer+" ist im Beschlussbuch schon vergeben ("+b.Titel+"). Feld leer lassen, dann vergibt das Programm die nächste freie Nummer"))
+			return
+		}
+	}
 	for i := range a.st.d.Beschluesse {
 		if in.ID != "" && a.st.d.Beschluesse[i].ID == in.ID {
 			a.st.d.Beschluesse[i] = in
@@ -162,15 +168,14 @@ func (a *App) beschlussbuchPDF(r *http.Request) ([]byte, string, error) {
 		pdf.SetXY(leftX, y)
 		pdf.CellFormat(rightX-leftX, 5.5, fmt.Sprintf("%s · %s · %s", b.Nummer, germanDate(b.Datum), b.Gremium), "", 0, "L", false, 0, "")
 		y += 5.5
-		pdf.SetFont("lib", "B", 10.5)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, 5.3, b.Titel, "", "L", false)
-		y = pdf.GetY()
+		weiter := func() float64 { // langer Beschluss: auf der nächsten Seite weiter
+			mappeFuss(pdf, s, s.VereinName+" · "+titel)
+			pdf.AddPage()
+			return 20
+		}
+		y = fliesstext(pdf, y, leftX, rightX-leftX, 5.3, "B", 10.5, b.Titel, 275, weiter)
 		if b.Text != "" {
-			pdf.SetFont("lib", "", 9.5)
-			pdf.SetXY(leftX, y)
-			pdf.MultiCell(rightX-leftX, 4.8, b.Text, "", "L", false)
-			y = pdf.GetY()
+			y = fliesstext(pdf, y, leftX, rightX-leftX, 4.8, "", 9.5, b.Text, 275, weiter)
 		}
 		ergebnis := b.Ergebnis
 		if b.Ja+b.Nein+b.Enthaltung > 0 {
@@ -233,7 +238,11 @@ func (v Vertrag) ansicht(heute time.Time) vertragAnsicht {
 	h := time.Date(heute.Year(), heute.Month(), heute.Day(), 0, 0, 0, 0, time.UTC)
 	// immer vom ursprünglichen Ende aus rechnen, damit ein Monatsende (31.01.) nicht Schritt für Schritt wandert
 	start := ende
-	for i := 1; v.Verlaengert > 0 && v.Gekuendigt == "" && ende.Before(h) && i <= 1200; i++ {
+	bis := h
+	if g, err := parseDate(v.Gekuendigt); err == nil { // gekündigt: endet mit der Laufzeit, in der die Kündigung kam
+		bis = g
+	}
+	for i := 1; v.Verlaengert > 0 && ende.Before(bis) && i <= 1200; i++ {
 		ende = monateDazu(start, i*v.Verlaengert)
 	}
 	a.LaeuftBis = ende.Format("2006-01-02")
@@ -262,7 +271,9 @@ func (a *App) handleVertraege(w http.ResponseWriter, r *http.Request) {
 	for _, v := range a.st.d.Vertraege {
 		x := v.ansicht(heute)
 		out = append(out, x)
-		summe += x.Jaehrlich
+		if x.LaeuftBis == "" || x.LaeuftBis >= heute.Format("2006-01-02") { // beendete Verträge kosten nichts mehr
+			summe += x.Jaehrlich
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Art != out[j].Art {
@@ -342,6 +353,11 @@ func (s *Store) vertragAufgabenLocked(heute time.Time, add func(stufe, titel, te
 				if n <= 14 {
 					stufe = "warn"
 				}
+				if v.Verlaengert == 0 { // endet von selbst
+					add(stufe, fmt.Sprintf("%s läuft am %s aus", v.Bezeichnung, germanDate(x.LaeuftBis)),
+						"Der Vertrag verlängert sich nicht von selbst. Rechtzeitig verlängern oder einen neuen abschließen.", "admin:verwaltung:vertraege", "Verträge")
+					continue
+				}
 				add(stufe, fmt.Sprintf("%s: bis %s kündbar", v.Bezeichnung, germanDate(x.KuendigenBis)),
 					fmt.Sprintf("Läuft bis %s und verlängert sich sonst. Jetzt prüfen, ob es ein besseres Angebot gibt.", germanDate(x.LaeuftBis)), "admin:verwaltung:vertraege", "Verträge")
 			}
@@ -391,6 +407,9 @@ func (s *Store) haushaltIstLocked(jahr int) (map[string]float64, map[string]floa
 		"Wasser und Strom":             round2(k.Summen.KostenWasser + k.Summen.KostenEnergie),
 		"Spenden":                      round2(k.Spenden),
 	}
+	// alles Übrige aus den Rechnungen: Ersatz für fehlende Stunden, Versicherung, Grundsteuer, Auslagen, abzüglich
+	// der Vergütung für Mehrarbeit. So ergibt die Summe genau den berechneten Betrag (vor Abzug der Vorauszahlungen).
+	ein["Sonstige Einnahmen"] = round2(k.Summen.Gesamt + k.Abschlag - ein["Pacht"] - ein["Mitgliedsbeiträge und Umlage"] - ein["Wasser und Strom"])
 	aus := map[string]float64{}
 	for _, x := range k.AusgabenKategorie {
 		aus[x.Kategorie] = x.Summe
@@ -501,7 +520,16 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 	pdf.AddPage()
 	zeichneKopf(pdf, s)
 	y := mappeAbschnitt(pdf, s, 36, fmt.Sprintf("Haushaltsplan %d – Plan und Ist", jahr))
+	fuss := fmt.Sprintf("%s · Haushaltsplan %d · Ist-Werte laut Kassenbericht, Stand %s", s.VereinName, jahr, time.Now().Format("02.01.2006"))
+	platz := func(h float64) { // bei vielen Posten auf der nächsten Seite weiter (bis zu 100 je Seite sind erlaubt)
+		if y+h > 278 {
+			mappeFuss(pdf, s, fuss)
+			pdf.AddPage()
+			y = 20
+		}
+	}
 	tabelle := func(titel string, l []haushaltZeile) {
+		platz(20)
 		pdf.SetFont("lib", "B", 10)
 		pdf.SetFillColor(240, 243, 238)
 		pdf.SetXY(leftX, y)
@@ -526,14 +554,16 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 				continue
 			}
 			si += z.Ist
+			platz(6)
 			pdf.SetFont("lib", "", 10)
 			pdf.SetXY(leftX, y)
-			pdf.CellFormat(rightX-leftX-105, 6, z.Posten, "", 0, "L", false, 0, "")
+			pdf.CellFormat(rightX-leftX-105, 6, passendKlein(pdf, z.Posten, rightX-leftX-107, 10, 7), "", 0, "L", false, 0, "")
 			pdf.CellFormat(35, 6, soll, "", 0, "R", false, 0, "")
 			pdf.CellFormat(35, 6, fmtEUR(z.Ist), "", 0, "R", false, 0, "")
 			pdf.CellFormat(35, 6, abw, "", 0, "R", false, 0, "")
 			y += 6
 		}
+		platz(6.5)
 		pdf.SetFont("lib", "B", 10)
 		pdf.SetXY(leftX, y)
 		pdf.CellFormat(rightX-leftX-105, 6.5, "Summe", "T", 0, "L", false, 0, "")
@@ -545,10 +575,11 @@ func (a *App) haushaltPDF(r *http.Request) ([]byte, string, error) {
 	tabelle("Einnahmen", h.Einnahmen)
 	tabelle("Ausgaben", h.Ausgaben)
 	if h.Notiz != "" {
+		platz(20)
 		y = mappeAbschnitt(pdf, s, y, "Erläuterungen")
 		mappeText(pdf, y, h.Notiz, 10)
 	}
-	mappeFuss(pdf, s, fmt.Sprintf("%s · Haushaltsplan %d · Ist-Werte laut Kassenbericht, Stand %s", s.VereinName, jahr, time.Now().Format("02.01.2006")))
+	mappeFuss(pdf, s, fuss)
 	out, err := pdfBytes(pdf)
 	return out, fmt.Sprintf("Haushaltsplan_%d.pdf", jahr), err
 }

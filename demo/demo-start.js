@@ -64,7 +64,8 @@
   async function wasmLaden() {
     const antwort = await fetch('km.wasm');
     if (!antwort.ok) throw new Error('Das Programm ließ sich nicht laden (' + antwort.status + ').');
-    const gesamt = Number(antwort.headers.get('Content-Length')) || 0;
+    // komprimiert ausgeliefert nennt Content-Length die gepackte Größe, gezählt wird aber entpackt
+    const gesamt = antwort.headers.get('Content-Encoding') ? 0 : Number(antwort.headers.get('Content-Length')) || 0;
     const leser = antwort.body && antwort.body.getReader ? antwort.body.getReader() : null;
     if (!leser) return antwort.arrayBuffer();
     const teile = [];
@@ -76,7 +77,7 @@
       geladen += value.length;
       const mb = (geladen / 1048576).toFixed(1).replace('.', ',');
       stand.textContent = gesamt ? mb + ' von ' + (gesamt / 1048576).toFixed(1).replace('.', ',') + ' MB' : mb + ' MB';
-      fuellung.style.width = (gesamt ? Math.min(95, 3 + (geladen / gesamt) * 90) : Math.min(90, 3 + geladen / 250000)) + '%';
+      fuellung.style.width = (gesamt ? Math.min(95, 3 + (geladen / gesamt) * 90) : Math.min(90, 3 + geladen / 280000)) + '%';
     }
     const alles = new Uint8Array(geladen);
     let pos = 0;
@@ -99,9 +100,13 @@
       throw new Error('Dein Browser unterstützt die Demo nicht (Service Worker und WebAssembly werden gebraucht). Bitte einen aktuellen Firefox, Chrome, Edge oder Safari verwenden. Im privaten Fenster von Firefox klappt es nicht.');
     }
     await navigator.serviceWorker.register('sw.js');
-    await navigator.serviceWorker.ready;
+    const anmeldung = await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
-      await new Promise((fertig) => navigator.serviceWorker.addEventListener('controllerchange', fertig, { once: true }));
+      await new Promise((fertig, abbruch) => {
+        navigator.serviceWorker.addEventListener('controllerchange', fertig, { once: true });
+        anmeldung.active.postMessage({ typ: 'uebernehmen' });
+        setTimeout(() => abbruch(new Error('Der Browser hat die Demo nicht freigegeben. Bitte die Seite normal neu laden.')), 15000);
+      });
     }
     const bereit = new Promise((fertig) => { window.kmBereit = fertig; });
     const go = new Go();
@@ -120,9 +125,11 @@
       }
     });
     navigator.serviceWorker.startMessages();
-    navigator.serviceWorker.controller.postMessage({ typ: 'programm' });
-    // nach einem Neustart des Service Workers erneut melden
-    navigator.serviceWorker.addEventListener('controllerchange', () => navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ typ: 'programm' }));
+    const melden = () => { const c = navigator.serviceWorker.controller; if (c) c.postMessage({ typ: 'programm' }); };
+    melden();
+    // erneut melden, wenn der Service Worker wechselt und sobald dieser Tab bedient wird (mehrere Demo-Tabs offen)
+    navigator.serviceWorker.addEventListener('controllerchange', melden);
+    for (const ereignis of ['focus', 'pointerdown', 'keydown']) window.addEventListener(ereignis, melden, true);
 
     fuellung.style.width = '100%';
     for (const s of window.DEMO_SKRIPTE || []) await skriptLaden(s);

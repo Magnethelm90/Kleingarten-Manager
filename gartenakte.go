@@ -176,12 +176,12 @@ func (a *App) handleDokumentDelete(w http.ResponseWriter, r *http.Request) {
 	for i, d := range a.st.d.Dokumente {
 		if d.ID == id {
 			a.st.d.Dokumente = append(a.st.d.Dokumente[:i], a.st.d.Dokumente[i+1:]...)
-			a.st.entferneDokumentDatei(d.Datei)
 			a.st.audit("Gartenakte %s: Dokument gelöscht (%s)", d.Gartennr, d.Art)
 			if err := a.st.saveLocked(); err != nil {
-				writeErr(w, err)
+				writeErr(w, err) // der Eintrag bleibt (zurückgesetzt), also auch die Datei
 				return
 			}
+			a.st.entferneDokumentDatei(d.Datei) // erst nach dem Speichern: sonst zeigte ein Eintrag ins Leere
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}
@@ -398,7 +398,7 @@ func buildWertermittlung(s Settings, x Wertermittlung) ([]byte, error) {
 		pdf.SetFont("lib", "", 7.5)
 		pdf.SetTextColor(110, 110, 110)
 		pdf.SetXY(leftX, 287)
-		pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Wertermittlung Garten %s · Seite %d von {nb}", s.VereinName, x.Gartennr, pdf.PageNo()), "", 0, "C", false, 0, "")
+		pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Wertermittlung Garten %s · Seite %d von {nb}", s.VereinName, x.Gartennr, pdf.PageNo()), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
 	cols := []struct {
@@ -435,9 +435,7 @@ func buildWertermittlung(s Settings, x Wertermittlung) ([]byte, error) {
 	if x.Wertermittler != "" {
 		info += " · Wertermittlung durch " + x.Wertermittler
 	}
-	pdf.SetXY(leftX, y)
-	pdf.CellFormat(rightX-leftX, 6, info, "", 0, "L", false, 0, "")
-	y += 11
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 6, "", 10, info, 270, func() float64 { kopf(); return y }) + 5
 
 	for _, kat := range wertKategorien {
 		var ps []WertPosition
@@ -506,10 +504,10 @@ func buildWertermittlung(s Settings, x Wertermittlung) ([]byte, error) {
 	betragsBox(pdf, s, leftX+70, y, "Ermittelter Wert:", fmtEUR(x.Summe))
 	y += 14
 	if x.Bemerkung != "" {
-		pdf.SetFont("lib", "", 9.5)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, 5, "Bemerkung: "+x.Bemerkung, "", "L", false)
-		y = pdf.GetY() + 4
+		y = fliesstext(pdf, y, leftX, rightX-leftX, 5, "", 9.5, "Bemerkung: "+x.Bemerkung, 280, func() float64 { kopf(); return y }) + 4
+	}
+	if y+9 > 280 {
+		kopf()
 	}
 	pdf.SetFont("lib", "", 8.5)
 	pdf.SetTextColor(90, 90, 90)

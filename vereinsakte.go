@@ -50,7 +50,7 @@ type uebergabeDaten struct {
 }
 
 // uebergabeVerwaltungLocked trägt Ämter, Verträge und Beschlüsse für die Akte zusammen.
-func (s *Store) uebergabeVerwaltungLocked(d *uebergabeDaten) {
+func (s *Store) uebergabeVerwaltungLocked(d *uebergabeDaten, heute time.Time) {
 	for _, a := range s.d.Aemter {
 		if a.Ehemalig {
 			continue
@@ -62,12 +62,16 @@ func (s *Store) uebergabeVerwaltungLocked(d *uebergabeDaten) {
 		d.Aemter = append(d.Aemter, [2]string{a.Amt, angabe + ")"})
 	}
 	for _, v := range s.d.Vertraege {
-		if v.Gekuendigt != "" {
-			continue
+		x := v.ansicht(heute) // mit den Verlängerungen: »läuft bis« ist das nächste Ende, nicht das erste
+		if x.LaeuftBis != "" && x.LaeuftBis < heute.Format("2006-01-02") || x.LaeuftBis == "" && v.Gekuendigt != "" {
+			continue // beendet
 		}
 		angabe := v.Partner
-		if v.Ende != "" {
-			angabe += " · läuft bis " + germanDate(v.Ende)
+		switch {
+		case v.Gekuendigt != "":
+			angabe += " · gekündigt, endet am " + germanDate(x.LaeuftBis)
+		case x.LaeuftBis != "":
+			angabe += " · läuft bis " + germanDate(x.LaeuftBis)
 		}
 		d.Vertraege = append(d.Vertraege, [2]string{v.Bezeichnung, strings.TrimSpace(strings.TrimPrefix(angabe, " · "))})
 	}
@@ -92,7 +96,7 @@ func (s *Store) uebergabeLocked(heute time.Time) uebergabeDaten {
 		}
 	}
 	d.Gaerten = len(s.belegteGaertenLocked())
-	s.uebergabeVerwaltungLocked(&d)
+	s.uebergabeVerwaltungLocked(&d, heute)
 	for k := range s.d.Jahre {
 		if y, err := strconv.Atoi(k); err == nil {
 			d.Jahre = append(d.Jahre, y)
@@ -174,11 +178,11 @@ func buildUebergabe(d uebergabeDaten, heute time.Time) ([]byte, error) {
 
 	y = mappeAbschnitt(pdf, s, y, "Preise und Regeln "+strconv.Itoa(s.Jahr))
 	y = mappeTabelle(pdf, y, [][2]string{
-		{"Wasser", fmt.Sprintf("%s je m³, Grundpreis %s", fmtEUR(s.WasserPreis), fmtEUR(s.WasserGrundpreis))},
-		{"Strom", fmt.Sprintf("%s je kWh, Grundpreis %s", fmtEUR(s.EnergiePreis), fmtEUR(s.EnergieGrundpreis))},
-		{"Pacht", fmtEUR(s.PachtJeQm) + " je m²"},
+		{"Wasser", fmt.Sprintf("%s je m³, Grundpreis %s", fmtPreis(s.WasserPreis), fmtEUR(s.WasserGrundpreis))},
+		{"Strom", fmt.Sprintf("%s je kWh, Grundpreis %s", fmtPreis(s.EnergiePreis), fmtEUR(s.EnergieGrundpreis))},
+		{"Pacht", fmtPreis(s.PachtJeQm) + " je m²"},
 		{"Beiträge", fmt.Sprintf("Verein %s, Verband %s, Umlage %s", fmtEUR(s.Vereinsbeitrag), fmtEUR(s.Territorialverband), fmtEUR(s.UmlageStandard))},
-		{"Gemeinschaftsarbeit", fmt.Sprintf("%s Stunden, je fehlende Stunde %s", fmtFlex(s.Pflichtstunden), fmtEUR(s.NachzahlungJeStd))},
+		{"Gemeinschaftsarbeit", fmt.Sprintf("%s Stunden, je fehlende Stunde %s", fmtFlex(s.Pflichtstunden), fmtPreis(s.NachzahlungJeStd))},
 		{"Bankverbindung", strings.TrimSpace(s.BankName + " " + s.IBAN)},
 	})
 
@@ -190,7 +194,7 @@ func buildUebergabe(d uebergabeDaten, heute time.Time) ([]byte, error) {
 			if d.G.Bescheid == "feststellung" {
 				j = feststellungGueltig
 			}
-			gueltig = b.AddDate(j, 0, 0).Format("02.01.2006")
+			gueltig = monateDazu(b, 12*j).Format("02.01.2006")
 		}
 		y = mappeTabelle(pdf, y, [][2]string{{"Finanzamt / StNr.", d.G.Finanzamt + " / " + d.G.Steuernummer}, {"Bescheid vom", germanDate(d.G.BescheidDatum)},
 			{"Zuwendungsbestätigungen bis", gueltig}})

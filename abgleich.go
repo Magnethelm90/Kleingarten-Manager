@@ -139,6 +139,9 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 
 	// Ausgaben und Zählerstände je Jahr (nur vorhandene, nicht abgeschlossene Jahre)
 	var nAus, dAus, nAb, dAb int
+	// stundenVonDort: Jahr|Pächter, deren Gemeinschaftsstunden hier fehlten und vom anderen Rechner kommen. Dort sind
+	// die Stunden aus Arbeitseinsätzen schon enthalten; sonst müssen sie hier gebucht werden (siehe Einsatzstunden).
+	stundenVonDort := map[string]bool{}
 	keys := make([]string, 0, len(in.Jahre))
 	for k := range in.Jahre {
 		keys = append(keys, k)
@@ -163,7 +166,8 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			if err != nil {
 				continue
 			}
-			c.ID, c.Geprueft, c.GeprueftAm = a.ID, false, ""
+			// Prüfhaken und Belege gehören zu diesem Rechner (Belege reisen nicht mit, siehe Export)
+			c.ID, c.Geprueft, c.GeprueftAm, c.Belege, c.Beleg = a.ID, false, "", nil, ""
 			have[a.ID] = true
 			nAus++
 			if anwenden {
@@ -176,6 +180,13 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		for id, a := range ij.Ablesungen {
 			if !aktivePaechterIDs[id] || ablesungLeer(a) {
 				continue
+			}
+			// wie bei der Eingabe von Hand: keine negativen oder unsinnig großen Werte
+			if a, err = cleanAblesung(a); err != nil {
+				continue
+			}
+			if mine.Ablesungen[id].Stunden == nil && a.Stunden != nil {
+				stundenVonDort[k+"|"+id] = true
 			}
 			// feldweise ergänzen: was hier fehlt, kommt vom anderen Rechner; was hier steht, bleibt
 			erg, neuDazu := ablesungErgaenzen(mine.Ablesungen[id], a)
@@ -213,6 +224,9 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		if anwenden {
 			s.d.Termine = append(s.d.Termine, t)
 		}
+	}
+	if anwenden && nT > 0 {
+		sortiereTermine(s.d.Termine)
 	}
 	zeile("Termine", nT, dT)
 
@@ -266,7 +280,16 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		if m, err = cleanMangel(m); err != nil {
 			continue
 		}
-		m.ID, m.PaechterID, m.Stufen = id, pid, stufen // Verlauf der Schreiben vom anderen Rechner bleibt
+		var gueltig map[string]string // Verlauf der Schreiben vom anderen Rechner bleibt (nur gültige Stufen)
+		for st, datum := range stufen {
+			if stufeGueltig(st) && gueltigesDatum(datum, false) {
+				if gueltig == nil {
+					gueltig = map[string]string{}
+				}
+				gueltig[st] = datum
+			}
+		}
+		m.ID, m.PaechterID, m.Stufen = id, pid, gueltig
 		nM++
 		haveM[m.ID] = true
 		if anwenden {
@@ -287,6 +310,9 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			dS++
 			continue
 		}
+		if x.Bereinigt { // dort nach Ablauf der Frist ohne Personenbezug: hier käme sie als namenlose offene Spende an
+			continue
+		}
 		// Spenden eines Pächters, der hier nicht (mehr) existiert, z. B. nach Löschung auf Wunsch: nicht übernehmen
 		if x.PaechterID != "" && !aktivePaechterIDs[x.PaechterID] {
 			continue
@@ -295,7 +321,13 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		if x, err = cleanSpende(x); err != nil {
 			continue
 		}
+		if !gueltigesDatum(bestaetigt, true) {
+			bestaetigt = ""
+		}
 		x.ID, x.PaechterID, x.BestaetigtAm, x.Bereinigt = id, pid, bestaetigt, false
+		if j := s.d.Jahre[yearKey(x.Jahr)]; j == nil || j.Abgeschlossen {
+			x.Jahr = s.d.Settings.Jahr // wie bei der Eingabe von Hand: Kasse des laufenden Jahres
+		}
 		nS++
 		haveS[x.ID] = true
 		if anwenden {
@@ -304,7 +336,10 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 	}
 	zeile("Spenden", nS, dS)
 
-	// Einsatzstunden (nur zu vorhandenen Terminen und Pächtern, je Termin und Pächter einmal)
+	// Einsatzstunden (nur zu vorhandenen Terminen und Pächtern, je Termin und Pächter einmal, nur in offene Jahre).
+	// Die Stunden werden wie beim Eintragen von Hand auf die Gemeinschaftsstunden gebucht – außer sie kamen eben
+	// schon mit den Zählerständen vom anderen Rechner. Sonst nähme ein späteres Ändern des Einsatzes hier Stunden
+	// zurück, die nie gebucht wurden.
 	haveE := map[string]bool{}
 	for _, e := range s.d.Einsatzstunden {
 		haveE[e.TerminID+"|"+e.PaechterID] = true
@@ -319,10 +354,24 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		if !haveT[e.TerminID] || !aktivePaechterIDs[e.PaechterID] {
 			continue
 		}
+		if !validNum(e.Stunden) || e.Stunden <= 0 || e.Stunden > maxEinsatzStunden {
+			continue
+		}
+		if e.Jahr == 0 { // Datei ohne Jahr: wie beim Eintragen das aktuelle Abrechnungsjahr
+			e.Jahr = s.d.Settings.Jahr
+		}
+		jahr := s.d.Jahre[yearKey(e.Jahr)]
+		if jahr == nil || jahr.Abgeschlossen {
+			continue
+		}
+		e.Stunden = round2(e.Stunden)
 		nE++
 		haveE[k] = true
 		if anwenden {
 			s.d.Einsatzstunden = append(s.d.Einsatzstunden, e)
+			if !stundenVonDort[yearKey(e.Jahr)+"|"+e.PaechterID] {
+				bucheStunden(jahr, e.PaechterID, e.Stunden)
+			}
 		}
 	}
 	zeile("Einsatzstunden", nE, dE)
@@ -358,11 +407,11 @@ func (a *App) handleAbgleichEinlesen(w http.ResponseWriter, r *http.Request) {
 	defer a.st.mu.Unlock()
 	res := a.st.abgleichLocked(in, anwenden)
 	if anwenden && res.Neu > 0 {
+		a.st.audit("Abgleich übernommen: %d neue Einträge", res.Neu) // vor dem Speichern, sonst fehlt er in der Datei
 		if err := a.st.saveLocked(); err != nil {
 			writeErr(w, err)
 			return
 		}
-		a.st.audit("Abgleich übernommen: %d neue Einträge", res.Neu)
 	}
 	writeJSON(w, 200, res)
 }

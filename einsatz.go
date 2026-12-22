@@ -201,10 +201,14 @@ func (a *App) handleEinsatzSpeichern(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// alte Buchungen dieses Einsatzes zurücknehmen, dann neu buchen
-	var rest []EinsatzStunden
+	var rest, frueher []EinsatzStunden
 	for _, e := range a.st.d.Einsatzstunden {
 		if e.TerminID != t.ID {
 			rest = append(rest, e)
+			continue
+		}
+		if !aktiv[e.PaechterID] { // inzwischen ausgeschieden: steht nicht in der Liste, die geleisteten Stunden bleiben
+			frueher = append(frueher, e)
 			continue
 		}
 		bucheStunden(a.st.d.Jahre[yearKey(e.Jahr)], e.PaechterID, -e.Stunden)
@@ -220,7 +224,7 @@ func (a *App) handleEinsatzSpeichern(w http.ResponseWriter, r *http.Request) {
 		rest = append(rest, EinsatzStunden{TerminID: t.ID, Jahr: in.Jahr, PaechterID: id, Stunden: neu[id]})
 		summe += neu[id]
 	}
-	a.st.d.Einsatzstunden = rest
+	a.st.d.Einsatzstunden = append(rest, frueher...)
 	a.st.audit("Arbeitseinsatz %s am %s: %d Teilnehmer, %s Stunden gebucht auf %d", t.Titel, germanDate(t.Datum), len(ids), fmtFlex(summe), in.Jahr)
 	if err := a.st.saveLocked(); err != nil {
 		writeErr(w, err)
@@ -267,7 +271,7 @@ func (a *App) stundenlistePDF(r *http.Request) ([]byte, string, error) {
 // einsatzTerminGeloescht entfernt die Eintragungen eines gelöschten Termins; die gebuchten Stunden bleiben
 // bei den Pächtern, denn der Einsatz hat ja stattgefunden.
 func (d *Data) einsatzTerminGeloescht(id string) {
-	rest := d.Einsatzstunden[:0]
+	var rest []EinsatzStunden
 	for _, e := range d.Einsatzstunden {
 		if e.TerminID != id {
 			rest = append(rest, e)

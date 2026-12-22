@@ -43,7 +43,7 @@ func (s *Store) jahresmeldungLocked(year int, jetzt time.Time) (jahresmeldung, b
 	verpachtet, flaeche := map[string]bool{}, 0.0
 	mitglieder := 0
 	for _, p := range v.Paechter {
-		if p.AusgeschiedenAm != "" || (p.Geloescht && !v.ReadOnly) {
+		if p.AusgeschiedenAm != "" {
 			continue
 		}
 		mitglieder++
@@ -114,7 +114,7 @@ func (s *Store) jahresmeldungLocked(year int, jetzt time.Time) (jahresmeldung, b
 	add("Abrechnung", "Pacht (Gärten, Vereins- und freie Flächen)", k.Summen.PachtGarten+k.Summen.PachtVerein+k.Summen.PachtFrei, "€")
 	add("Abrechnung", "Pacht je m²", v.Settings.PachtJeQm, "€")
 	add("Abrechnung", "Mitgliedsbeiträge einschließlich Verband", k.Summen.Mitgliedsbeitrag, "€")
-	add("Abrechnung", "darin Beitrag an den Territorialverband", v.Settings.Territorialverband*float64(k.Ausgestellt+k.Berechnet), "€")
+	add("Abrechnung", "darin Beitrag an den Territorialverband", v.Settings.Territorialverband*float64(k.mitBeitrag), "€")
 	add("Abrechnung", "Umlagen", k.Summen.Umlage, "€")
 	add("Abrechnung", "Versicherungen", k.Versicherung, "€")
 	add("Abrechnung", "Wasserverbrauch der Pächter", k.WasserVerbrauch, "m³")

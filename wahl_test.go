@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/url"
+	"regexp"
+	"strconv"
 	"testing"
 )
 
@@ -88,5 +90,38 @@ func TestWahlWiederwahlUndFehler(t *testing.T) {
 	}
 	if rec := do(h, "GET", "/api/admin/wahl/stimmzettel?amt=X", nil); rec.Code < 400 {
 		t.Fatal("ohne Kandidaten angenommen")
+	}
+}
+
+// Bei zwölf Kandidaten lagen die Kästchen (4,2 mm) nur 3,5 mm auseinander
+// und überdeckten sich; jetzt wird der Zettel höher.
+func TestStimmzettelKaestchenUeberlappenNicht(t *testing.T) {
+	_, h := newTestApp(t)
+	var roh []byte
+	pdfPruefer = func(raw []byte) { roh = raw }
+	defer func() { pdfPruefer = nil }()
+	q := url.Values{"amt": {"Beisitz"}, "anzahl": {"5"}}
+	for i := 0; i < 12; i++ {
+		q.Add("kandidat", "Kandidat "+strconv.Itoa(i+1))
+	}
+	if rec := do(h, "GET", "/api/admin/wahl/stimmzettel?"+q.Encode(), nil); rec.Code != 200 {
+		t.Fatalf("Stimmzettel: %d", rec.Code)
+	}
+	// Kästchen: "x y 11.91 -11.91 re" (4,2 mm in Punkt); y zählt von unten.
+	re := regexp.MustCompile(`([\d.]+) ([\d.]+) 11\.91 -11\.91 re`)
+	treffer := re.FindAllStringSubmatch(string(roh), -1)
+	if len(treffer) != 5*13 {
+		t.Fatalf("%d Kästchen statt %d", len(treffer), 5*13)
+	}
+	vorher := -1.0
+	for i, m := range treffer {
+		y, _ := strconv.ParseFloat(m[2], 64)
+		if y-11.91 < 0 {
+			t.Fatalf("Kästchen %d unter der Seite: y=%v", i, y)
+		}
+		if i%13 != 0 && vorher-y < 11.91 {
+			t.Fatalf("Kästchen %d überlappt: %v nach %v", i, y, vorher)
+		}
+		vorher = y
 	}
 }

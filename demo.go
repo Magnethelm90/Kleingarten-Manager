@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"time"
 )
 
@@ -12,20 +14,46 @@ import (
 // ausprobieren, ohne eigene Daten einzugeben. Beispieldaten lassen sich nur in einen leeren
 // Datenbestand laden und mit einem Klick wieder vollständig entfernen.
 
-// datenbestandLeer meldet, ob noch nichts eingegeben wurde (keine Pächter, Rechnungen, Ausgaben,
-// kein abgeschlossenes Jahr). Der Aufrufer hält s.mu.
+// nichtEingegeben: Felder von Data, die auch in einem frischen Bestand gefüllt sein können (Merker, Passwörter, Protokoll,
+// Einstellungen – die prüft eigeneEinstellungen – und die Jahre, siehe unten).
+var nichtEingegeben = []string{"Version", "Settings", "Jahre", "Admin", "PruefAuth", "AuditLog", "TutorialGesehen", "EinrichtungFertig", "Demo",
+	"AllesGeschuetzt", "Papierkorb", "Zurueckgestellt", "Probe", "LetzteVersion", "Selbsttest", "EinstellungsVerlauf", "AusModule"}
+
+// datenbestandLeer meldet, ob noch nichts eingegeben wurde. Geprüft werden alle Felder außer den oben genannten, damit
+// auch künftige Bereiche nie von Beispieldaten überschrieben werden. Der Aufrufer hält s.mu.
 func (s *Store) datenbestandLeer() bool {
-	if len(s.d.Paechter) > 0 || len(s.d.Rechnungen) > 0 || len(s.d.Jahre) > 1 || len(s.d.Warteliste) > 0 || len(s.d.Termine) > 0 || len(s.d.Dokumente) > 0 || len(s.d.Wertermittlungen) > 0 || len(s.d.Maengel) > 0 || len(s.d.Einsatzstunden) > 0 || len(s.d.Spenden) > 0 || len(s.d.Vorauszahlungen) > 0 ||
-		len(s.d.Rundschreiben) > 0 || len(s.d.Schluessel) > 0 || len(s.d.Geraete) > 0 || len(s.d.Wartungsplan) > 0 ||
-		len(s.d.Kuendigungen) > 0 || len(s.d.Beschluesse) > 0 || len(s.d.Vertraege) > 0 || len(s.d.Befragungen) > 0 || len(s.d.Haushalt) > 0 || len(s.d.Aemter) > 0 || len(s.d.Bauwerke) > 0 || len(s.d.Sitzungen) > 0 || len(s.d.Kassenpruefungen) > 0 || s.d.Pachtgrenze.ErwerbsobstbauJeQm > 0 || s.d.LageKarte.Bild != "" || len(s.d.LageKarte.Objekte) > 0 {
+	d := reflect.ValueOf(s.d).Elem()
+	for i := 0; i < d.NumField(); i++ {
+		if !slices.Contains(nichtEingegeben, d.Type().Field(i).Name) && !wertLeer(d.Field(i)) {
+			return false
+		}
+	}
+	if len(s.d.Jahre) > 1 {
 		return false
 	}
 	for _, j := range s.d.Jahre {
-		if j.Abgeschlossen || len(j.Ablesungen) > 0 || len(j.Ausgaben) > 0 || j.Versorger != nil || j.Anfangsbestand != nil {
+		if j.Abgeschlossen || len(j.Ablesungen) > 0 || len(j.Ausgaben) > 0 || len(j.Barkasse) > 0 || j.Versorger != nil || j.Anfangsbestand != nil || j.BarAnfang != nil {
 			return false
 		}
 	}
 	return true
+}
+
+// wertLeer: Listen und Maps ohne Einträge und Strukturen, deren Felder alle leer sind, gelten als leer.
+func wertLeer(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Slice, reflect.Map:
+		return v.Len() == 0
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if !wertLeer(v.Field(i)) {
+				return false
+			}
+		}
+		return true
+	default:
+		return v.IsZero()
+	}
 }
 
 type demoPaechter struct {
@@ -119,12 +147,12 @@ func (s *Store) ladeBeispieldaten() {
 	}
 	// Warteliste: drei Interessenten, einer schon lange nicht mehr nachgefragt
 	s.d.Warteliste = []Bewerber{
-		{ID: newID(), Seit: heute.AddDate(-2, -3, 0).Format("2006-01-02"), Anrede: "Herr", Name: "Lukas Morgenroth", Strasse: "Feldweg 8", PLZOrt: set.Ort,
+		{ID: newID(), Seit: monateDazu(heute, -27).Format("2006-01-02"), Anrede: "Herr", Name: "Lukas Morgenroth", Strasse: "Feldweg 8", PLZOrt: set.Ort,
 			Telefon: "0123 456789", Wunsch: "gern mit Laube"},
-		{ID: newID(), Seit: heute.AddDate(-1, -1, 0).Format("2006-01-02"), Anrede: "Familie", Name: "Kaya", Strasse: "Wiesenstraße 15", PLZOrt: set.Ort,
+		{ID: newID(), Seit: monateDazu(heute, -13).Format("2006-01-02"), Anrede: "Familie", Name: "Kaya", Strasse: "Wiesenstraße 15", PLZOrt: set.Ort,
 			Email: "familie.kaya@example.org", Wunsch: "großer Garten für Kinder",
 			BesichtigungAm: heute.AddDate(0, 0, 4).Format("2006-01-02"), BesichtigungUm: "17:30", BesichtigungGarten: "11"},
-		{ID: newID(), Seit: heute.AddDate(0, -2, 0).Format("2006-01-02"), Anrede: "Frau", Name: "Emma Regen", Strasse: "Lindenweg 20", PLZOrt: set.Ort,
+		{ID: newID(), Seit: monateDazu(heute, -2).Format("2006-01-02"), Anrede: "Frau", Name: "Emma Regen", Strasse: "Lindenweg 20", PLZOrt: set.Ort,
 			Email: "emma.regen@example.org"},
 	}
 	// Jahresplaner: typische Vereinstermine im laufenden Jahr
@@ -172,7 +200,7 @@ func (s *Store) ladeBeispieldaten() {
 	}
 	// Spenden und erfundene Angaben zur Gemeinnützigkeit, damit sich die Zuwendungsbestätigung ausprobieren lässt
 	s.d.Gemeinnuetzigkeit = Gemeinnuetzigkeit{Anschrift: "Am Vereinsheim 1\n" + set.Ort, Zweck: "der Kleingärtnerei", Finanzamt: "Musterstadt",
-		Steuernummer: "000/000/00000", Bescheid: "freistellung", BescheidDatum: heute.AddDate(-1, -2, 0).Format("2006-01-02"),
+		Steuernummer: "000/000/00000", Bescheid: "freistellung", BescheidDatum: monateDazu(heute, -14).Format("2006-01-02"),
 		Veranlagung: fmt.Sprintf("%d–%d", heute.Year()-4, heute.Year()-2)}
 	if p, ok := s.aktiverPaechterLocked("2"); ok {
 		s.d.Spenden = append(s.d.Spenden, Spende{ID: newID(), Datum: fmt.Sprintf("%d-05-10", jahr), Jahr: jahr, Betrag: 50, PaechterID: p.ID, Name: p.Name, Strasse: p.Strasse, PLZOrt: p.PLZOrt})
@@ -231,10 +259,11 @@ func (s *Store) ladeBeispieldaten() {
 		g.PaechterID, g.Seit, g.Bis = p.ID, vorTagen(-10), vorTagen(-3)
 		g.Verlauf = []Vorgang{{Datum: vorTagen(-10), Aktion: "verliehen", PaechterID: p.ID}}
 	}
-	// Kündigung: Garten 8 kündigt zum 30. November, Bestätigung ist raus
+	// Kündigung: Garten 8 hat vor einem Monat gekündigt, zum nächsten Termin laut Satzung; die Bestätigung ist raus
 	if p, ok := s.aktiverPaechterLocked("8"); ok {
-		s.d.Kuendigungen = []Kuendigung{{ID: newID(), PaechterID: p.ID, Gartennr: "8", Eingang: fmt.Sprintf("%d-08-12", jahr+1), Zum: fmt.Sprintf("%d-11-30", jahr+1),
-			Von: "paechter", Grund: "Umzug", Erledigt: map[string]string{"bestaetigung": fmt.Sprintf("%d-08-15", jahr+1)}}}
+		eingang := vorTagen(-30)
+		s.d.Kuendigungen = []Kuendigung{{ID: newID(), PaechterID: p.ID, Gartennr: "8", Eingang: eingang, Zum: s.d.KuendigungsRegel.mitStandard().fristgerecht(eingang),
+			Von: "paechter", Grund: "Umzug", Erledigt: map[string]string{"bestaetigung": vorTagen(-27)}}}
 	}
 	// Beschlussbuch, Verträge, Haushaltsplan und Hauptzähler (für den Schwund)
 	s.d.Beschluesse = []Beschluss{
@@ -252,11 +281,11 @@ func (s *Store) ladeBeispieldaten() {
 		}}}
 	s.d.Vertraege = []Vertrag{
 		{ID: newID(), Art: "Versicherung", Bezeichnung: "Vereinshaftpflicht", Partner: "Musterversicherung AG", Nummer: "VH-123456", Beginn: "2019-01-01", Ende: fmt.Sprintf("%d-12-31", jahr), FristMonate: 3, Verlaengert: 12, Kosten: 186.4, Turnus: "jährlich"},
-		{ID: newID(), Art: "Strom", Bezeichnung: "Stromliefervertrag Anlage", Partner: "Stadtwerke Musterstadt", Beginn: vorTagen(-640), Ende: heute.AddDate(0, 3, 20).Format("2006-01-02"), FristMonate: 3, Verlaengert: 12, Kosten: 38, Turnus: "monatlich"},
+		{ID: newID(), Art: "Strom", Bezeichnung: "Stromliefervertrag Anlage", Partner: "Stadtwerke Musterstadt", Beginn: vorTagen(-640), Ende: monateDazu(heute, 3).AddDate(0, 0, 20).Format("2006-01-02"), FristMonate: 3, Verlaengert: 12, Kosten: 38, Turnus: "monatlich"},
 		{ID: newID(), Art: "Pacht (Zwischenpacht)", Bezeichnung: "Zwischenpachtvertrag mit dem Verband", Partner: "Verband der Gartenfreunde", Beginn: "1998-04-01"},
 	}
 	s.d.Aemter = []Amt{
-		{ID: newID(), Amt: "Vorsitz", Name: "Helga Sommer", Seit: fmt.Sprintf("%d-03-14", jahr-2), Bis: heute.AddDate(0, 3, 0).Format("2006-01-02")},
+		{ID: newID(), Amt: "Vorsitz", Name: "Helga Sommer", Seit: fmt.Sprintf("%d-03-14", jahr-2), Bis: monateDazu(heute, 3).Format("2006-01-02")},
 		{ID: newID(), Amt: "Kassenwart/in", Name: "Jens Köhler", Seit: fmt.Sprintf("%d-03-14", jahr-6), Bis: fmt.Sprintf("%d-03-14", jahr-2), Ehemalig: true},
 		{ID: newID(), Amt: "Kassenwart/in", Name: "Petra Lindner", Seit: fmt.Sprintf("%d-03-14", jahr-2), Bis: fmt.Sprintf("%d-03-14", jahr+2),
 			Checkliste: map[string]string{"protokoll": fmt.Sprintf("%d-03-14", jahr-2), "bank": fmt.Sprintf("%d-03-20", jahr-2), "schluessel": fmt.Sprintf("%d-03-14", jahr-2), "zugaenge": fmt.Sprintf("%d-03-14", jahr-2), "unterlagen": fmt.Sprintf("%d-04-02", jahr-2), "verband": fmt.Sprintf("%d-04-02", jahr-2), "register": fmt.Sprintf("%d-05-10", jahr-2)}},
@@ -330,30 +359,45 @@ func nterWochentag(jahr int, monat time.Month, wt time.Weekday, n int) time.Time
 
 func fp(x float64) *float64 { return &x }
 
-// entferneBeispieldaten setzt den Datenbestand auf den Anfang zurück und löscht die in der Zwischenzeit
-// erzeugten Rechnungs- und Belegdateien. Passwörter, der zweite Sicherungsordner und die Einführung
-// bleiben, wie sie sind. Der Aufrufer hält s.mu.
-func (s *Store) entferneBeispieldaten() {
-	for _, r := range s.d.Rechnungen {
-		s.entferneDatei("Rechnungen", r.Datei)
-	}
-	for _, d := range s.d.Dokumente {
-		s.entferneDokumentDatei(d.Datei)
-	}
-	for _, j := range s.d.Jahre {
-		for _, a := range j.Ausgaben {
-			for _, b := range a.Belege {
-				s.entferneBeleg(b)
-			}
-		}
-	}
-	s.papierkorbDateienEntfernenLocked(s.d.Papierkorb)
+// entferneBeispieldaten setzt den Datenbestand auf den Anfang zurück. Passwörter, der Schutz »Alles nur mit Anmeldung«,
+// der zweite Sicherungsordner und die Einführung bleiben, wie sie sind. Die in der Zwischenzeit erzeugten Rechnungs-,
+// Beleg- und Bilddateien löscht erst die zurückgegebene Funktion, nach dem erfolgreichen Speichern. Der Aufrufer hält s.mu.
+func (s *Store) entferneBeispieldaten() (dateienLoeschen func()) {
 	alt := s.d
 	s.d = newData()
-	s.d.Admin, s.d.PruefAuth, s.d.TutorialGesehen = alt.Admin, alt.PruefAuth, alt.TutorialGesehen
+	s.d.Admin, s.d.PruefAuth, s.d.AllesGeschuetzt, s.d.TutorialGesehen = alt.Admin, alt.PruefAuth, alt.AllesGeschuetzt, alt.TutorialGesehen
 	s.d.Settings.ZweiteSicherung = alt.Settings.ZweiteSicherung
 	s.audit("Beispieldaten entfernt")
-	s.leereDruckOrdner()
+	return func() {
+		for _, r := range alt.Rechnungen {
+			s.entferneDatei("Rechnungen", r.Datei)
+		}
+		for _, d := range alt.Dokumente {
+			s.entferneDokumentDatei(d.Datei)
+		}
+		for _, j := range alt.Jahre {
+			for _, a := range j.Ausgaben {
+				for _, b := range a.Belege {
+					s.entferneBeleg(b)
+				}
+			}
+		}
+		s.papierkorbDateienEntfernenLocked(alt.Papierkorb)
+		if alt.LageKarte.Bild != "" {
+			s.karteDateiLoeschen(alt.LageKarte.Bild)
+		}
+		s.leereDruckOrdner()
+		s.fotosAufraeumenLocked() // Mängelfotos aus der Probierzeit (kein Mangel verweist mehr auf sie)
+	}
+}
+
+// eigeneEinstellungen: Wurden schon Vereinsangaben oder Preise eingetragen? Dann dürfen keine Beispieldaten
+// geladen werden – sie überschreiben die Einstellungen, und beim Entfernen kämen nur die Standardwerte zurück.
+// Abrechnungsjahr, Rechnungsdaten und der zweite Sicherungsordner zählen nicht (bleiben bzw. ändern sich von selbst).
+func eigeneEinstellungen(s Settings) bool {
+	d := defaultSettings()
+	s.Jahr, s.Rechnungsdatum, s.Zahlungsziel, s.ZweiteSicherung = d.Jahr, d.Rechnungsdatum, d.Zahlungsziel, d.ZweiteSicherung
+	return s != d
 }
 
 // entferneDatei löscht eine gewöhnliche Datei, deren gespeicherter relativer Pfad im Unterordner
@@ -375,8 +419,8 @@ func (s *Store) entferneDatei(ordner, rel string) {
 func (a *App) handleDemoLaden(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
-	if !a.st.datenbestandLeer() {
-		writeErr(w, bad("Beispieldaten lassen sich nur laden, solange noch keine eigenen Daten eingegeben sind"))
+	if !a.st.datenbestandLeer() || a.st.d.EinrichtungFertig || eigeneEinstellungen(a.st.d.Settings) {
+		writeErr(w, bad("Beispieldaten lassen sich nur laden, solange noch keine eigenen Daten oder Einstellungen eingegeben sind"))
 		return
 	}
 	a.st.ladeBeispieldaten()
@@ -395,10 +439,11 @@ func (a *App) handleDemoEntfernen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.st.snapshotBackup("vor-Entfernen-der-Beispieldaten")
-	a.st.entferneBeispieldaten()
+	dateienLoeschen := a.st.entferneBeispieldaten()
 	if err := a.st.saveLocked(); err != nil {
 		writeErr(w, err)
 		return
 	}
+	dateienLoeschen()
 	writeJSON(w, 200, map[string]string{"stand": time.Now().Format(time.RFC3339)})
 }

@@ -61,15 +61,20 @@ type nutzungZeile struct {
 
 // nutzungUebersichtLocked: je belegtem Garten die jüngste Schätzung.
 func (s *Store) nutzungUebersichtLocked() []nutzungZeile {
+	belegt := s.belegteGaertenLocked()
 	letzte := map[string]*Nutzung{}
 	for i := range s.d.Nutzungen {
 		n := &s.d.Nutzungen[i]
+		// nur Schätzungen beim jetzigen Pächter: nach einem Pächterwechsel gilt die alte Schätzung nicht für den neuen
+		if p, ok := belegt[n.Gartennr]; !ok || (n.PaechterID != "" && n.PaechterID != p.ID) {
+			continue
+		}
 		if l := letzte[n.Gartennr]; l == nil || n.Datum >= l.Datum {
 			letzte[n.Gartennr] = n
 		}
 	}
 	out := []nutzungZeile{}
-	for nr, p := range s.belegteGaertenLocked() {
+	for nr, p := range belegt {
 		z := nutzungZeile{Gartennr: nr, Name: p.Name}
 		if l := letzte[nr]; l != nil {
 			c := *l

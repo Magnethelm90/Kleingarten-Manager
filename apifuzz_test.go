@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -336,7 +337,9 @@ var (
 		"2026-02-28", "2028-02-29", "../x", "..\\..\\x", "<b>fett</b>", "a\x00b", "Zeile1\nZeile2", "😀 Garten", "  Leerzeichen  ",
 		"1", "2", "0", "-1", "abc", "1,5", "1.000,50", "DE89370400440532013000", "x@example.org", "Emailsendung", "Postversand",
 		"monatlich", "jährlich", "einmalig", "ja", "nein", "unbekannt", "Laube", "Versammlung", "Arbeitseinsatz", "wasser", "strom"}
-	zufallsZahlen = []float64{0, 1, -1, 0.5, -0.01, 12.345, 2026, 100, 1e9, -1e9, 1e15, 99999.995, 3}
+	zufallsGanz   = []int{0, 1, -1, 2, 3, 12, 60, 2026, 1900, 100000, 1 << 40, -1 << 40, math.MaxInt32, math.MaxInt64, math.MinInt64}
+	zufallsZahlen = []float64{0, 1, -1, 0.5, -0.01, 12.345, 2026, 100, 1e9, -1e9, 1e15, 99999.995, 3,
+		1e300, -1e300, 1.7e308, -1.7e308, 5e-324, 999999.999} // Extreme: nach ×100 beim Runden unendlich
 )
 
 func (g *zufallsWerte) text() string {
@@ -389,7 +392,7 @@ func (g *zufallsWerte) wert(typ ast.Expr, tiefe int) any {
 		case "float64", "float32":
 			return zufallsZahlen[g.rnd.Intn(len(zufallsZahlen))]
 		case "int", "int64", "int32":
-			return []int{0, 1, -1, 2, 3, 12, 60, 2026, 1900, 100000}[g.rnd.Intn(10)]
+			return zufallsGanz[g.rnd.Intn(len(zufallsGanz))]
 		case "bool":
 			return g.rnd.Intn(2) == 0
 		case "any":

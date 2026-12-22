@@ -441,6 +441,16 @@ func fmtNum(x float64, decimals int) string {
 
 func fmtEUR(x float64) string { return fmtNum(x, 2) + " €" }
 
+// fmtPreis zeigt einen Einzelpreis (je kWh, m³, m², Stunde) mit 2 bis 4 Nachkommastellen: 0,3456 € statt gerundet
+// 0,35 € – sonst passte der gedruckte Preis nicht zum berechneten Betrag.
+func fmtPreis(x float64) string {
+	s := fmtNum(x, 4)
+	for strings.HasSuffix(s, "0") && len(s)-strings.Index(s, ",") > 3 {
+		s = s[:len(s)-1]
+	}
+	return s + " €"
+}
+
 // fmtFlex zeigt Zahlen mit bis zu 2 Nachkommastellen ohne unnötige Nullen.
 func fmtFlex(x float64) string {
 	s := fmtNum(x, 2)

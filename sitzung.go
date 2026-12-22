@@ -167,8 +167,9 @@ func (a *App) handleSitzungSpeichern(w http.ResponseWriter, r *http.Request) {
 			alt[p.BeschlussID] = true
 		}
 	}
-	for i := range in.Punkte {
-		p := &in.Punkte[i]
+	eingabe := in.Punkte // Eingabe dieser Anfrage, gehört noch niemandem
+	for i := range eingabe {
+		p := &eingabe[i]
 		if !alt[p.BeschlussID] {
 			p.BeschlussID = "" // nur eigene Beschlüsse verknüpfen, nie fremde aus dem Beschlussbuch
 		}
@@ -176,9 +177,12 @@ func (a *App) handleSitzungSpeichern(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		b := Beschluss{ID: p.BeschlussID, Datum: t.Datum, Gremium: in.Gremium, Titel: p.Beschluss.Titel, Ja: p.Beschluss.Ja, Nein: p.Beschluss.Nein,
-			Enthaltung: p.Beschluss.Enthaltung, Ergebnis: p.Beschluss.Ergebnis, Text: "Protokoll, TOP " + fmt.Sprint(i+1) + ": " + p.Titel}
+			Enthaltung: p.Beschluss.Enthaltung, Ergebnis: p.Beschluss.Ergebnis, Text: protokollVerweis + fmt.Sprint(i+1) + ": " + p.Titel}
 		if j := a.st.beschlussIndexLocked(b.ID); j >= 0 {
 			b.Nummer, b.Stichworte = a.st.d.Beschluesse[j].Nummer, a.st.d.Beschluesse[j].Stichworte
+			if alt := a.st.d.Beschluesse[j].Text; alt != "" && !strings.HasPrefix(alt, protokollVerweis) {
+				b.Text = alt // im Beschlussbuch von Hand ergänzt: behalten
+			}
 			if b.Nummer == "" || len(t.Datum) < 4 || !strings.Contains(b.Nummer, t.Datum[:4]) || a.st.d.Beschluesse[j].Gremium != b.Gremium {
 				b.Nummer = a.st.beschlussNummerLocked(b)
 			}
@@ -191,9 +195,10 @@ func (a *App) handleSitzungSpeichern(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(alt, b.ID)
 	}
-	for i := range in.Punkte {
-		if in.Punkte[i].Beschluss == nil {
-			in.Punkte[i].BeschlussID = ""
+	punkte := in.Punkte // Eingabe dieser Anfrage, gehört noch niemandem
+	for i := range punkte {
+		if punkte[i].Beschluss == nil {
+			punkte[i].BeschlussID = ""
 		}
 	}
 	for id := range alt { // Abstimmung aus dem Protokoll entfernt: auch aus dem Beschlussbuch
@@ -207,6 +212,30 @@ func (a *App) handleSitzungSpeichern(w http.ResponseWriter, r *http.Request) {
 	a.st.d.Sitzungen[t.ID] = in
 	a.st.audit("Protokoll gespeichert: %s am %s", t.Titel, germanDate(t.Datum))
 	a.speichernUndAntworten(w, a.st.sitzungAntwortLocked(t))
+}
+
+// protokollVerweis steht vor dem Verweis, den das Programm selbst in einen Beschluss einträgt.
+const protokollVerweis = "Protokoll, TOP "
+
+// sitzungDatumLocked zieht Protokoll und Beschlüsse mit, wenn der Termin auf einen anderen Tag verlegt wird.
+func (s *Store) sitzungDatumLocked(terminID, datum string) {
+	p, ok := s.d.Sitzungen[terminID]
+	if !ok || p.Datum == datum {
+		return
+	}
+	jahrNeu := jahrAusZeit(p.Datum) != jahrAusZeit(datum)
+	p.Datum = datum
+	s.d.Sitzungen[terminID] = p
+	for _, pu := range p.Punkte {
+		if j := s.beschlussIndexLocked(pu.BeschlussID); j >= 0 {
+			b := s.d.Beschluesse[j]
+			b.Datum = datum
+			if jahrNeu { // die Nummer enthält das Jahr
+				b.Nummer = s.beschlussNummerLocked(b)
+			}
+			s.d.Beschluesse[j] = b
+		}
+	}
 }
 
 func (s *Store) beschlussIndexLocked(id string) int {
@@ -266,21 +295,16 @@ func (a *App) sitzungPDF(r *http.Request) ([]byte, string, error) {
 			y = 20
 		}
 	}
+	weiter := func() float64 { // Fortsetzungsseite mitten in einem langen Text
+		y = 999
+		seite(0)
+		return y
+	}
 	for i, pu := range p.Punkte {
 		seite(16)
-		pdf.SetFont("lib", "B", 11)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, 5.5, fmt.Sprintf("TOP %d: %s", i+1, pu.Titel), "", "L", false)
-		y = pdf.GetY() + 1
+		y = fliesstext(pdf, y, leftX, rightX-leftX, 5.5, "B", 11, fmt.Sprintf("TOP %d: %s", i+1, pu.Titel), 262, weiter) + 1
 		if pu.Text != "" {
-			for _, absatz := range strings.Split(pu.Text, "\n") {
-				seite(6)
-				pdf.SetFont("lib", "", 10)
-				pdf.SetXY(leftX, y)
-				pdf.MultiCell(rightX-leftX, 5, absatz, "", "L", false)
-				y = pdf.GetY()
-			}
-			y++
+			y = fliesstext(pdf, y, leftX, rightX-leftX, 5, "", 10, pu.Text, 262, weiter) + 1
 		}
 		if b := pu.Beschluss; b != nil {
 			seite(14)

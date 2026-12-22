@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"strings"
 )
 
 // Mitgliederbefragung: Fragebogen zum Ausdrucken, Erfassungsbogen zum Auszählen und anonyme Auswertung.
@@ -202,10 +201,7 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 		}
 	}
 	text := func(font string, size float64, hoehe float64, t string) {
-		pdf.SetFont("lib", font, size)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, hoehe, t, "", "L", false)
-		y = pdf.GetY()
+		y = fliesstext(pdf, y, leftX, rightX-leftX, hoehe, font, size, t, 280, neueSeiteOben(pdf))
 	}
 	titel := map[string]string{"fragebogen": b.Titel, "erfassung": "Erfassungsbogen: " + b.Titel, "auswertung": "Auswertung: " + b.Titel}[art]
 	pdf.SetFont("lib", "B", 15)
@@ -297,9 +293,8 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 			y += 1.5
 			for _, o := range opt {
 				pdf.SetDrawColor(150, 150, 150)
-				pdf.SetFont("lib", "", 9.5)
 				pdf.SetXY(leftX, y)
-				pdf.CellFormat(46, 8, trim(o, 28), "1", 0, "L", false, 0, "")
+				pdf.CellFormat(46, 8, passendKlein(pdf, o, 44, 9.5, 6), "1", 0, "L", false, 0, "")
 				pdf.CellFormat(100, 8, "", "1", 0, "L", false, 0, "")
 				pdf.CellFormat(24, 8, "", "1", 0, "L", false, 0, "")
 				y += 8
@@ -314,7 +309,7 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 	default:
 		pdf.SetFont("lib", "", 9.5)
 		pdf.SetTextColor(90, 90, 90)
-		ueber := fmt.Sprintf("%d ausgefüllte Bögen", b.Rueckgabe)
+		ueber := mehrzahl(b.Rueckgabe, "ausgefüllter Bogen", "ausgefüllte Bögen")
 		if b.Datum != "" {
 			ueber += " · Stand " + germanDate(b.Datum)
 		}
@@ -336,9 +331,9 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 				if sum > 0 {
 					anteil = float64(z) / float64(sum)
 				}
-				pdf.SetFont("lib", "", 9.5)
 				pdf.SetXY(leftX, y)
-				pdf.CellFormat(50, 6, trim(o, 30), "", 0, "L", false, 0, "")
+				pdf.CellFormat(50, 6, passendKlein(pdf, o, 50, 9.5, 6), "", 0, "L", false, 0, "")
+				pdf.SetFont("lib", "", 9.5)
 				pdf.SetFillColor(mr, mg, mb)
 				pdf.Rect(leftX+52, y+1.2, 80*anteil, 3.6, "F")
 				pdf.SetDrawColor(200, 200, 200)
@@ -353,7 +348,7 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 				pdf.SetTextColor(0, 0, 0)
 			} else if sum < b.Rueckgabe {
 				pdf.SetTextColor(100, 100, 100)
-				text("", 8.5, 4.2, fmt.Sprintf("%d Bögen ohne Antwort auf diese Frage", b.Rueckgabe-sum))
+				text("", 8.5, 4.2, mehrzahl(b.Rueckgabe-sum, "Bogen", "Bögen")+" ohne Antwort auf diese Frage")
 				pdf.SetTextColor(0, 0, 0)
 			}
 			if f.Anmerkung != "" {
@@ -366,13 +361,14 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 	return pdfBytes(pdf)
 }
 
-// befragungenImJahr liefert für das Versammlungspaket die Auswertungen des Jahres (nur Befragungen mit Bögen).
-func (a *App) befragungenImJahr(jahr int) []Befragung {
+// befragungenZwischen liefert für das Versammlungspaket die Auswertungen vom Berichtsjahr bis zur Versammlung (nur
+// Befragungen mit Bögen).
+func (a *App) befragungenZwischen(von, bis int) []Befragung {
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
 	var out []Befragung
 	for _, b := range a.st.d.Befragungen {
-		if b.Rueckgabe > 0 && (b.Datum == "" || strings.HasPrefix(b.Datum, yearKey(jahr))) {
+		if b.Rueckgabe > 0 && (b.Datum == "" || (jahrAusZeit(b.Datum) >= von && jahrAusZeit(b.Datum) <= bis)) {
 			out = append(out, b)
 		}
 	}

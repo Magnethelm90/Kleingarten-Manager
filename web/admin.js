@@ -213,8 +213,9 @@ function mehrMenue(eintraege, beschriftung = 'Mehr ▾') {
     // fest am Fenster ausrichten (die Tabelle scrollt und würde das Menü sonst abschneiden);
     // nach oben aufklappen, wenn unten kein Platz ist
     const r = knopf.getBoundingClientRect(), hoehe = liste.offsetHeight, breite = liste.offsetWidth;
-    liste.style.left = Math.max(8, r.right - breite) + 'px';
-    liste.style.top = (r.bottom + 4 + hoehe > window.innerHeight ? r.top - 4 - hoehe : r.bottom + 4) + 'px';
+    const z = liste.getBoundingClientRect().width / breite || 1; // Anzeigegröße (A+/A−): Maße auf dem Bildschirm sind z-mal so groß
+    liste.style.left = Math.max(8, r.right / z - breite) + 'px';
+    liste.style.top = (r.bottom + (4 + hoehe) * z > window.innerHeight ? r.top / z - 4 - hoehe : r.bottom / z + 4) + 'px';
   };
   const zu = () => {
     box.classList.remove('offen'); knopf.setAttribute('aria-expanded', 'false');
@@ -317,7 +318,7 @@ function adminDatenschutz() {
 async function loadPapierkorb() {
   if (S.papierkorbLoading) return;
   S.papierkorbLoading = true;
-  try { S.papierkorb = await api('GET', '/api/admin/paechter-papierkorb'); } catch (e) { handleErr(e); }
+  try { S.papierkorb = await api('GET', '/api/admin/paechter-papierkorb'); } catch (e) { handleErr(e); S.papierkorb = []; }
   S.papierkorbLoading = false;
   render();
 }
@@ -364,7 +365,7 @@ const HILFE = {
   rechnungsdatum: 'Steht auf allen Rechnungen dieses Jahres. Das Zahlungsziel ist der Tag, bis zu dem bezahlt sein soll – danach gilt eine Rechnung als überfällig.',
   einspruchTage: 'So viele Tage haben Pächter Zeit, sich bei Fragen oder Unstimmigkeiten zur Abrechnung zu melden. Der Satz steht auf Rechnung und E-Mail; 0 = kein Hinweis.',
   wasserGrundpreis: 'Fester Betrag je Garten und Jahr, unabhängig vom Verbrauch (z. B. für Zähler und Leitungsnetz). Dazu kommt der Verbrauch mal Preis je m³.',
-  energieGrundpreis: 'Fester Betrag je Garten und Jahr, unabhängig vom Verbrauch. Dazu kommt der Verbrauch mal Preis je kWh. Hat ein Garten keinen Strom, trage bei ihm als Stand Vorjahr und Stand aktuell jeweils 0 ein – dann zahlt er nur den Grundpreis.',
+  energieGrundpreis: 'Fester Betrag je Garten und Jahr, unabhängig vom Verbrauch. Dazu kommt der Verbrauch mal Preis je kWh. Hat ein Garten keinen Strom, setze beim Pächter unter »Weitere Angaben« den Haken »Garten hat keinen Strom« – dann steht kein Strom auf der Rechnung, auch kein Grundpreis.',
   pflichtstunden: 'So viele Gemeinschaftsstunden soll jeder Pächter im Jahr leisten. Für jede fehlende Stunde wird die Nachzahlung berechnet.',
   stundenObergrenze: 'Mehrstunden werden nur bis zu dieser Gesamtzahl vergütet. Beispiel: Pflicht 10, Grenze 15 – vergütet werden höchstens 5 Stunden.',
   pachtJeQm: 'Pacht je m² Gartenfläche, wie sie der Verpächter dem Verein berechnet. Die Gartengröße steht beim Pächter. Die Pacht darf nach § 5 BKleingG höchstens das Vierfache der ortsüblichen Pacht im Obst- und Gemüseanbau betragen.',
@@ -398,10 +399,13 @@ function adminSettings() {
   for (const [title, fields] of SETTINGS_FORM) {
     form.append(h('div', { class: 'section-title' }, title));
     for (const [key, label, type, hint, wide] of fields) {
-      const val = st.settings[key];
+      // Noch nicht gespeicherte Eingaben überstehen ein Neuzeichnen (z. B. wenn weiter unten ein Bereich umgeschaltet wird)
+      const val = st.settings[key], entwurf = S.esEntwurf && S.esEntwurf[key];
       const input = type === 'date' ? h('input', { type: 'date', value: val })
         : type === 'num' ? h('input', { type: 'text', inputmode: 'decimal', value: numIn(val), autocomplete: 'off' })
           : h('input', { type: 'text', value: val, maxlength: 250, autocomplete: 'off' });
+      if (entwurf !== undefined) input.value = entwurf;
+      input.addEventListener('input', () => { S.esEntwurf = { ...S.esEntwurf, [key]: input.value }; });
       inputs[key] = { input, type };
       const unit = type === 'num' ? hint : null;
       form.append(h('div', { class: 'field' + (wide ? ' wide' : '') }, h('label', null, label, HILFE[key] ? hilfe(HILFE[key]) : null),
@@ -421,7 +425,7 @@ function adminSettings() {
       } else data[key] = input.value;
     }
     data.einspruchTage = Math.round(data.einspruchTage);
-    try { await api('PUT', '/api/admin/settings', data); toast('Einstellungen gespeichert', 'ok'); await reload(); } catch (e) { handleErr(e); }
+    try { await api('PUT', '/api/admin/settings', data); S.esEntwurf = null; toast('Einstellungen gespeichert', 'ok'); await reload(); } catch (e) { handleErr(e); }
   };
   // Preise sind das Wichtigste und stehen offen da; alles Seltene ist eingeklappt (eine Zeile mit kurzer Zusammenfassung).
   const fr = S.satzungsfristen, bt = S.brieftexte || [];
@@ -458,7 +462,7 @@ async function einstellungsVerlaufDialog() {
   const zeichne = () => box.replaceChildren(l.length ? h('div', null, l.map((z) => h('div', { class: 'vordruck' },
     h('div', null, h('b', null, z.datum.replace(/^(\d{4})-(\d\d)-(\d\d)/, '$3.$2.$1')), h('ul', { style: 'margin:4px 0 0;padding-left:18px' }, z.aenderungen.map((t) => h('li', null, t)))),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => {
-      try { await api('POST', `/api/admin/einstellungen/verlauf/${z.index}/zurueck`); toast('Der alte Stand ist wieder da', 'ok'); box.closest('dialog').close(); S.brieftexte = null; await reload(); } catch (e) { handleErr(e); }
+      try { await api('POST', `/api/admin/einstellungen/verlauf/${z.index}/zurueck`); toast('Der alte Stand ist wieder da', 'ok'); box.closest('dialog').querySelector('.dfoot .btn.primary').click(); S.brieftexte = null; S.esEntwurf = null; await reload(); } catch (e) { handleErr(e); }
     } }, 'Zurücknehmen')))))
     : h('p', { class: 'hint' }, 'Noch keine Änderungen gespeichert. Sobald du Preise oder Einstellungen änderst, steht der alte Stand hier.'));
   zeichne();
@@ -524,7 +528,7 @@ async function einrichtungsAssistent() {
   const kopf = h('div', { class: 'assi-kopf' }), koerper = h('div', { class: 'assi-koerper' });
   const zurueck = h('button', { class: 'btn' }, 'Zurück'), weiter = h('button', { class: 'btn primary' });
   let beendet = false, fragt = false;
-  const ende = (danach) => { if (beendet) return; beendet = true; if (dlg.open) dlg.close(); dlg.remove(); if (danach) danach(); S.aufgaben = null; reload(); };
+  const ende = (danach) => { if (beendet) return; beendet = true; S.esEntwurf = null; if (dlg.open) dlg.close(); dlg.remove(); if (danach) danach(); S.aufgaben = null; reload(); };
   const zeigen = () => {
     const sch = schritte[i];
     kopf.replaceChildren(h('div', { class: 'assi-schritte' }, schritte.map((x, k) => h('span', { class: k === i ? 'an' : k < i ? 'fertig' : '' }, `${k + 1}. ${x.titel}`))),
@@ -688,7 +692,7 @@ function startjahrZeile(st) {
     wahl, h('button', { class: 'btn small', onclick: async () => {
       try {
         const r = await api('POST', '/api/admin/startjahr', { jahr: Number(wahl.value) });
-        S.year = null; toast(`Abrechnungsjahr ${r.jahr} – Rechnungsdatum ${r.rechnungsdatum.split('-').reverse().join('.')}`, 'ok'); await reload();
+        S.year = null; S.esEntwurf = null; toast(`Abrechnungsjahr ${r.jahr} – Rechnungsdatum ${r.rechnungsdatum.split('-').reverse().join('.')}`, 'ok'); await reload();
       } catch (e) { handleErr(e); }
     } }, 'Übernehmen'));
 }
@@ -798,7 +802,7 @@ function aussehenKarte(st) {
   };
   const waehler = h('input', { type: 'color', value: aktuell, title: 'Eigene Farbe wählen',
     oninput: (e) => farbeAnwenden(e.target.value), onchange: (e) => speichereFarbe(e.target.value) });
-  const datei = h('input', { type: 'file', accept: '.png,.jpg,.jpeg', style: 'display:none', onchange: async () => {
+  const datei = h('input', { type: 'file', accept: '.png,.jpg,.jpeg', style: 'display:none', onclick: () => { datei.value = ''; }, onchange: async () => {
     if (!datei.files.length) return;
     const fd = new FormData(); fd.append('file', datei.files[0]);
     try { await api('POST', '/api/admin/logo', fd, true); toast('Logo gespeichert – es erscheint auf allen neuen Rechnungen', 'ok'); await reload(); } catch (e) { handleErr(e); }
@@ -882,17 +886,20 @@ function adminYear() {
 async function loadKasse(year) {
   if (S.kasseLoading) return;
   S.kasseLoading = true;
-  try { S.kasse = await api('GET', `/api/admin/kassenbericht?year=${year}`); } catch (e) { handleErr(e); }
+  // bei einem Fehler merken statt sofort neu zu versuchen (render() würde sonst endlos laden)
+  try { S.kasse = await api('GET', `/api/admin/kassenbericht?year=${year}`); } catch (e) { handleErr(e); S.kasse = { jahr: year, fehler: true }; }
   S.kasseLoading = false;
   render();
 }
 
-async function refreshKasse() { S.kasse = null; S.kasseVerlauf = null; await loadKasse(S.kasseYear); }
+// Alles, was sich aus den Buchungen ergibt, neu laden – auch die Kassenprüfung, sonst rechnet sie mit dem alten Bestand.
+function kasseVergessen() { S.kasse = null; S.kasseVerlauf = null; S.pruefung = null; S.dashKasse = null; }
+async function refreshKasse() { kasseVergessen(); await loadKasse(S.kasseYear); }
 
 async function loadKasseVerlauf() {
   if (S.kasseVerlaufLoading) return;
   S.kasseVerlaufLoading = true;
-  try { S.kasseVerlauf = await api('GET', '/api/admin/kassenbericht-verlauf'); } catch (e) { handleErr(e); }
+  try { S.kasseVerlauf = await api('GET', '/api/admin/kassenbericht-verlauf'); } catch (e) { handleErr(e); S.kasseVerlauf = []; }
   S.kasseVerlaufLoading = false;
   render();
 }
@@ -994,6 +1001,8 @@ function ausgabeDialogEinmal(a, vorlage) {
       isNew ? null : belegeBox,
       fileInput,
       isNew ? h('span', { class: 'fhint' }, 'Werden nach dem Anlegen hochgeladen.') : null));
+  let angelegt = isNew ? '' : a.id; // schlägt nur ein Beleg fehl, bucht der zweite Versuch die Ausgabe nicht doppelt
+  const hochgeladen = new Set();
   const speichern = async () => {
       const b = parseNum(betrag.value);
       if (!datum.value) return feldFehler(datum, 'Bitte ein Datum angeben.');
@@ -1002,13 +1011,20 @@ function ausgabeDialogEinmal(a, vorlage) {
       if (datum.value.slice(0, 4) !== String(S.kasseYear) && !(await confirmBox(`Das Datum ${deDate(datum.value)} liegt nicht im Jahr ${S.kasseYear}. Die Ausgabe zählt trotzdem zum Kassenbericht ${S.kasseYear}. So speichern?`, 'So speichern'))) return false;
       const data = { datum: datum.value, beschreibung: besch.value.trim(), kategorie: kategorie.value.trim(), betrag: b, wiederkehrend: wiederkehrend.checked };
       try {
-        const saved = isNew ? await api('POST', `/api/admin/ausgaben?year=${S.kasseYear}`, data) : await api('PUT', `/api/admin/ausgaben/${a.id}?year=${S.kasseYear}`, data);
+        if (angelegt) await api('PUT', `/api/admin/ausgaben/${angelegt}?year=${S.kasseYear}`, data);
+        else angelegt = (await api('POST', `/api/admin/ausgaben?year=${S.kasseYear}`, data)).id;
         for (const file of fileInput.files) {
+          if (hochgeladen.has(file)) continue;
           const fd = new FormData();
           fd.append('file', file);
-          await api('POST', `/api/admin/ausgaben/${saved.id}/beleg?year=${S.kasseYear}`, fd, true);
+          await api('POST', `/api/admin/ausgaben/${angelegt}/beleg?year=${S.kasseYear}`, fd, true);
+          hochgeladen.add(file);
         }
-      } catch (e) { handleErr(e); return false; }
+      } catch (e) {
+        handleErr(e);
+        if (isNew && angelegt) refreshKasse(); // Ausgabe ist schon gebucht, nur ein Beleg fehlt
+        return false;
+      }
       if (isNew && alsVorlage.checked) {
         try {
           const neu = { beschreibung: data.beschreibung, kategorie: data.kategorie, betrag: data.betrag };
@@ -1041,7 +1057,7 @@ function anfangsbestandHinweis(k, pruefMode) {
   if (pruefMode || vj < 0) return h('div', { class: 'banner warn' }, text);
   return h('div', { class: 'banner warn' }, text, ' ',
     h('button', { class: 'btn small', onclick: async () => {
-      try { S.kasse = await api('PUT', `/api/admin/anfangsbestand?year=${k.jahr}`, { betrag: vj, automatisch: true }); S.kasseVerlauf = null; S.dashKasse = null; toast(`Anfangsbestand auf ${eur(vj)} gesetzt`, 'ok'); render(); } catch (e) { handleErr(e); }
+      try { S.kasse = await api('PUT', `/api/admin/anfangsbestand?year=${k.jahr}`, { betrag: vj, automatisch: true }); S.kasseVerlauf = null; S.pruefung = null; S.dashKasse = null; toast(`Anfangsbestand auf ${eur(vj)} gesetzt`, 'ok'); render(); } catch (e) { handleErr(e); }
     } }, `Anfangsbestand auf ${eur(vj)} setzen`));
 }
 
@@ -1161,7 +1177,8 @@ function pruefungKarte() {
 }
 
 async function pruefungDialog() {
-  let d = S.pruefung;
+  let d;
+  try { d = S.pruefung = await api('GET', `/api/admin/kassenpruefung?year=${S.kasseYear}`); } catch (e) { handleErr(e); return; }
   const p = d.pruefung;
   const f = {
     datum: h('input', { type: 'date', value: p.datum || todayIso() }),
@@ -1188,7 +1205,7 @@ async function pruefungDialog() {
         h('td', null, x.belege && x.belege.length ? h('a', { href: `/api/admin/beleg/${x.id}?year=${d.jahr}&idx=0`, target: '_blank' }, 'Beleg ansehen') : h('span', { class: 'badge warn' }, 'kein Beleg')),
         h('td', null, h('label', null, h('input', { type: 'checkbox', checked: x.geprueft, onchange: async (e) => {
           try { await api('PUT', `/api/admin/ausgaben/${x.id}/geprueft?year=${d.jahr}`, { geprueft: e.target.checked }); d = await api('GET', `/api/admin/kassenpruefung?year=${d.jahr}`); S.pruefung = d; S.kasse = null; zeichne(); }
-          catch (err) { handleErr(err); }
+          catch (err) { handleErr(err); e.target.checked = x.geprueft; }
         } }), ' geprüft')))))) : h('p', { class: 'hint' }, 'Das Programm wählt die drei größten Ausgaben und zufällig weitere aus (etwa jede zehnte, mindestens fünf). Diese vergleicht ihr mit den Belegen.'));
   };
   zeichne();
@@ -1236,6 +1253,10 @@ function adminKassenbericht(pruefMode) {
     return h('div', null, h('div', { class: 'toolbar' }, h('label', null, 'Jahr'), yearSel), h('p', { class: 'hint' }, 'Wird geladen …'));
   }
   const k = S.kasse;
+  if (k.fehler) {
+    return h('div', null, h('div', { class: 'toolbar' }, h('label', null, 'Jahr'), yearSel), h('p', { class: 'hint' }, 'Der Kassenbericht konnte nicht geladen werden. ',
+      h('button', { class: 'btn small', onclick: () => { S.kasse = null; render(); } }, 'Noch einmal versuchen')));
+  }
   if (!S.kasseVerlauf && !S.kasseVerlaufLoading) loadKasseVerlauf();
   const vorjahr = (S.kasseVerlauf || []).find((j) => j.jahr === S.kasseYear - 1);
   const vjDelta = (cur, prev) => {
@@ -1259,8 +1280,8 @@ function adminKassenbericht(pruefMode) {
   const anfInput = h('input', { type: 'text', inputmode: 'decimal', value: numIn(k.anfangsbestand), style: 'width:140px', autocomplete: 'off' });
   const saveAnfang = async () => {
     const v = parseNum(anfInput.value);
-    if (v === null || Number.isNaN(v) || v < 0) { toast('Bitte eine Zahl ab 0 eingeben.', 'err'); return; }
-    try { S.kasse = await api('PUT', `/api/admin/anfangsbestand?year=${S.kasseYear}`, { betrag: v }); S.kasseVerlauf = null; toast('Gespeichert', 'ok'); render(); } catch (e) { handleErr(e); }
+    if (v === null || Number.isNaN(v)) { toast('Bitte eine Zahl eingeben.', 'err'); return; }
+    try { S.kasse = await api('PUT', `/api/admin/anfangsbestand?year=${S.kasseYear}`, { betrag: v }); S.kasseVerlauf = null; S.pruefung = null; S.dashKasse = null; toast('Gespeichert', 'ok'); render(); } catch (e) { handleErr(e); }
   };
 
   const ohneBeleg = k.ausgaben.filter((x) => !(x.belege && x.belege.length)).length;
@@ -1269,7 +1290,7 @@ function adminKassenbericht(pruefMode) {
   const gezeigt = S.kasseNurOhneBeleg ? k.ausgaben.filter((x) => !(x.belege && x.belege.length)) : k.ausgaben;
   const toggleGeprueft = async (x, checked) => {
     try { await api('PUT', `/api/admin/ausgaben/${x.id}/geprueft?year=${S.kasseYear}`, { geprueft: checked }); await refreshKasse(); }
-    catch (e) { handleErr(e); }
+    catch (e) { handleErr(e); render(); }
   };
   const tbody = h('tbody');
   for (const x of gezeigt) {
@@ -1482,7 +1503,8 @@ async function vereinsakteErstellen() {
 function adminData() {
   const st = S.state;
   const wrap = h('div');
-  const file = h('input', { type: 'file', accept: '.xlsx,.csv,.txt' });
+  // vor jeder Auswahl leeren: So lässt sich dieselbe, inzwischen verbesserte Datei noch einmal wählen
+  const file = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', onclick: () => { file.value = ''; } });
   const previewBox = h('div');
 
   const drawPreview = () => {
@@ -1502,7 +1524,7 @@ function adminData() {
     previewBox.append(h('div', null,
       h('h3', null, `Vorschau: ${pv.rows.length} Zeilen gefunden`),
       (pv.warnings || []).length ? h('div', { class: 'banner warn' }, h('ul', { class: 'plain', style: 'margin:0' }, pv.warnings.map((w) => h('li', null, w)))) : null,
-      h('p', { class: 'hint' }, 'Erkannte Spalten: ', (pv.rows[0].felder || []).join(', ') || 'nur Mitgliedsnr. und Name',
+      h('p', { class: 'hint' }, 'Erkannte Spalten: ', [...new Set(pv.rows.flatMap((r) => r.felder || []))].join(', ') || 'nur Mitgliedsnr. und Name',
         '. Bereits vorhandene Pächter (gleiche Mitgliedsnummer) werden aktualisiert, alle anderen neu angelegt. Angaben, die in der Datei fehlen, bleiben unverändert.'),
       h('div', { class: 'tablewrap', style: 'max-height:360px' }, h('table', null,
         h('thead', null, h('tr', null, ['', 'Aktion', 'Mitgl.-Nr.', 'Name', 'Anschrift', 'Größe', 'Zählerstände', 'Hinweis'].map((x) => h('th', null, x)))), tb)),
@@ -1702,7 +1724,7 @@ function adminProtokoll() {
   const fmtZeit = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ''); };
   const rows = S.protokoll.map((e) => h('tr', null, h('td', { class: 'mono', style: 'white-space:nowrap' }, fmtZeit(e.zeit)), h('td', null, e.aktion)));
   return h('div', null,
-    h('p', { class: 'hint' }, 'Wer wann Pächter, Preise, Zahlungen oder Ausgaben geändert hat. Da es nur ein gemeinsames Admin-Passwort gibt, wird nicht festgehalten, welche Person es war – nur Zeitpunkt und Art der Änderung. Die letzten 5000 Einträge bleiben erhalten.'),
+    h('p', { class: 'hint' }, 'Wann Pächter, Preise, Zahlungen oder Ausgaben geändert wurden. Da es nur ein gemeinsames Admin-Passwort gibt, wird nicht festgehalten, welche Person es war – nur Zeitpunkt und Art der Änderung. Die letzten 5000 Einträge bleiben erhalten.'),
     h('div', { class: 'card tablewrap', style: 'max-height:520px' }, h('table', { class: 'data' },
       h('thead', null, h('tr', null, h('th', null, 'Zeitpunkt'), h('th', null, 'Änderung'))),
       h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: 2, class: 'empty' }, 'Noch keine Einträge.'))))));

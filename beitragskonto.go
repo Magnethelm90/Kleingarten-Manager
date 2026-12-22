@@ -80,7 +80,7 @@ func (s *Store) beitragskontoLocked(id string) (beitragskonto, bool) {
 		if k.Zeilen[i].Jahr != k.Zeilen[j].Jahr {
 			return k.Zeilen[i].Jahr > k.Zeilen[j].Jahr
 		}
-		return k.Zeilen[i].Nummer > k.Zeilen[j].Nummer
+		return natLess(k.Zeilen[j].Nummer, k.Zeilen[i].Nummer)
 	})
 	je := map[int]*kontoVZ{}
 	for _, v := range s.d.Vorauszahlungen {

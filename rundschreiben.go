@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -188,19 +189,7 @@ func briefText(pdf *fpdf.Fpdf, s Settings, y float64, betreff, text string) {
 	pdf.SetTextColor(0, 0, 0)
 	y = pdf.GetY() + 5
 	pdf.SetFont("lib", "", 10.5)
-	for _, absatz := range strings.Split(text, "\n") {
-		if y > 268 {
-			pdf.AddPage()
-			y = 20
-		}
-		pdf.SetXY(leftX, y)
-		if strings.TrimSpace(absatz) == "" {
-			y += 3.5
-			continue
-		}
-		pdf.MultiCell(rightX-leftX, 5.4, absatz, "", "L", false)
-		y = pdf.GetY()
-	}
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.4, "", 10.5, text, 275, neueSeiteOben(pdf))
 	if y > 262 {
 		pdf.AddPage()
 		y = 20
@@ -337,12 +326,9 @@ func (d *Data) rundschreibenPersonEntfernen(id string) bool {
 	changed := false
 	for i := range d.Rundschreiben {
 		rs := &d.Rundschreiben[i]
-		for j := 0; j < len(rs.Auswahl); j++ {
-			if rs.Auswahl[j] == id {
-				rs.Auswahl = append(rs.Auswahl[:j], rs.Auswahl[j+1:]...)
-				j--
-				changed = true
-			}
+		if slices.Contains(rs.Auswahl, id) { // neue Liste statt Löschen an Ort und Stelle
+			rs.Auswahl = slices.DeleteFunc(slices.Clone(rs.Auswahl), func(x string) bool { return x == id })
+			changed = true
 		}
 	}
 	return changed

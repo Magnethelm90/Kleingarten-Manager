@@ -25,7 +25,7 @@ import (
 )
 
 // appVersion wird beim Release-Build über -ldflags "-X main.appVersion=..." gesetzt.
-var appVersion = "1.6.2"
+var appVersion = "1.6.3"
 
 // appAutor erscheint in der Fußzeile der Oberfläche und im Konsolenfenster.
 const appAutor = "Derek"
@@ -1593,22 +1593,26 @@ func (a *App) handleInvoice(w http.ResponseWriter, r *http.Request) {
 		p     Paechter
 		found bool
 		ab    Ablesung
+		ein   *Einzug
 	)
 	if ok {
 		p, found = findPaechter(v, id)
 		ab = v.Ablesungen[id]
 	}
 	settings := v.Settings
+	if ok && found {
+		if !v.ReadOnly {
+			settings = schlussSettings(settings, ab, time.Now())
+		}
+		ein = a.st.einzugLocked(id, settings.Zahlungsziel, time.Now())
+	}
 	a.st.mu.Unlock()
 	if !ok || !found {
 		writeErr(w, notFound("Pächter oder Jahr nicht gefunden"))
 		return
 	}
-	if !v.ReadOnly {
-		settings = schlussSettings(settings, ab, time.Now())
-	}
 	res := calculate(settings, p, ab)
-	pdf, err := buildInvoice(settings, p, ab, res)
+	pdf, err := buildInvoice(settings, p, ab, res, ein)
 	if err != nil {
 		writeErr(w, bad(err.Error()))
 		return

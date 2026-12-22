@@ -76,7 +76,7 @@ func (s *Store) eichungLocked(jahr int) []eichZeile {
 			jahr    int
 			frist   int
 		}{{"wasser", p.WasserzaehlerNr, p.WasserEichjahr, f.Wasser}, {"strom", p.StromzaehlerNr, p.StromEichjahr, f.Strom}} {
-			if strings.TrimSpace(z.nr) == "" {
+			if strings.TrimSpace(z.nr) == "" || (z.art == "strom" && p.OhneStrom) {
 				continue
 			}
 			bis, st := eichStatus(z.jahr, z.frist, jahr)

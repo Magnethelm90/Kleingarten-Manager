@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -203,6 +204,7 @@ type sepaAnsicht struct {
 	Mandate       []mandatAnsicht   `json:"mandate"`
 	Laeufe        []laufAnsicht     `json:"laeufe"`
 	Hinweis       string            `json:"hinweis,omitempty"`
+	RechnungenAm  string            `json:"rechnungenAm,omitempty"` // frühester auf offenen Rechnungen angekündigter Einzug
 }
 
 func (s *Store) sepaHinweisLocked() string {
@@ -224,6 +226,14 @@ func (a *App) handleSepaAnsicht(w http.ResponseWriter, r *http.Request) {
 		p[x.ID] = x
 	}
 	out := sepaAnsicht{Einstellungen: a.st.d.Sepa, Mandate: []mandatAnsicht{}, Laeufe: []laufAnsicht{}, Hinweis: a.st.sepaHinweisLocked()}
+	for _, r := range a.st.d.Rechnungen {
+		if r.Einzug == nil || r.Einzug.Am == "" || a.st.rechnungsEinzugLocked(r, heute) == nil {
+			continue
+		}
+		if out.RechnungenAm == "" || r.Einzug.Am < out.RechnungenAm {
+			out.RechnungenAm = r.Einzug.Am
+		}
+	}
 	for _, m := range a.st.d.Mandate {
 		out.Mandate = append(out.Mandate, mandatAnsicht{Mandat: m, Name: p[m.PaechterID].Name, Gartennr: p[m.PaechterID].Gartennr, Verfallen: m.verfallen(heute)})
 	}
@@ -350,8 +360,10 @@ func (a *App) handleMandatSpeichern(neu bool) http.HandlerFunc {
 			a.st.audit("Lastschriftmandat angelegt: %s", in.Referenz)
 		} else {
 			alt := a.st.d.Mandate[idx]
-			if alt.ZuletztGenutzt != "" && (alt.Referenz != in.Referenz || alt.Unterschrieben != in.Unterschrieben) {
-				writeErr(w, bad("Mandatsreferenz und Unterschriftsdatum eines schon genutzten Mandats lassen sich nicht ändern – bei neuem Konto bitte ein neues Mandat anlegen"))
+			// Die Lastschriftdatei kennt keine Änderungsangaben (AmdmntInd): ein anderes Konto unter einem schon genutzten
+			// Mandat würde die Bank zurückweisen. Deshalb wie im Hinweis: neues Konto = neues Mandat.
+			if alt.ZuletztGenutzt != "" && (alt.Referenz != in.Referenz || alt.Unterschrieben != in.Unterschrieben || alt.IBAN != in.IBAN) {
+				writeErr(w, bad("Mandatsreferenz, Unterschriftsdatum und IBAN eines schon genutzten Mandats lassen sich nicht ändern – bei neuem Konto bitte ein neues Mandat anlegen"))
 				return
 			}
 			in.ID, in.ZuletztGenutzt = alt.ID, alt.ZuletztGenutzt
@@ -401,6 +413,27 @@ type laufVorschau struct {
 
 var monatsnamenKurz = []string{"Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"}
 
+// laufMonat: Monat, für den eine Vorauszahlung eingezogen wird (dessen erster Tag). Meist der Monat der Fälligkeit; fällt
+// der vereinbarte Tag aber am Monatsende auf ein Wochenende, wandert der Einzug in den nächsten Monat (28.02. → 02.03.).
+func (s *Store) laufMonat(faellig time.Time) time.Time {
+	monat := time.Date(faellig.Year(), faellig.Month(), 1, 0, 0, 0, 0, time.UTC)
+	vormonat := monateDazu(monat, -1)
+	if naechsterBankarbeitstag(vormonat.AddDate(0, 0, max(1, s.d.Sepa.Faelligkeitstag)-1)).Equal(faellig) {
+		return vormonat
+	}
+	return monat
+}
+
+// vorauszahlungEingezogenLocked: Gibt es für diesen Monat schon einen Lauf mit Vorauszahlungen?
+func (s *Store) vorauszahlungEingezogenLocked(monat time.Time) bool {
+	for _, l := range s.d.Lastschriften {
+		if f, err := parseDate(l.Faellig); err == nil && l.Art == "vorauszahlung" && s.laufMonat(f).Equal(monat) {
+			return true
+		}
+	}
+	return false
+}
+
 // laufPlanenLocked stellt die Posten eines Laufs zusammen, ohne etwas zu ändern. Der Aufrufer hält s.mu.
 func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVorschau, error) {
 	v := laufVorschau{Art: art, Faellig: faellig, Jahr: s.d.Settings.Jahr, Posten: []LastschriftPosten{}, Hinweise: []string{}}
@@ -412,11 +445,14 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 		return v, bad("Bitte das Fälligkeitsdatum eintragen")
 	}
 	morgen := time.Date(heute.Year(), heute.Month(), heute.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 1)
-	if f.Before(morgen) || f.After(morgen.AddDate(1, 0, 0)) {
+	if f.Before(morgen) || f.After(monateDazu(morgen, 12)) {
 		return v, bad("Das Fälligkeitsdatum muss in der Zukunft liegen (frühestens morgen; die Bank braucht die Datei rechtzeitig vorher)")
 	}
 	if wd := f.Weekday(); wd == time.Saturday || wd == time.Sunday {
 		return v, bad("Das Fälligkeitsdatum fällt auf ein Wochenende – bitte einen Bankarbeitstag wählen")
+	}
+	if !bankarbeitstag(f) {
+		return v, bad("Das Fälligkeitsdatum ist ein Bankfeiertag (Neujahr, Karfreitag, Ostermontag, 1. Mai oder Weihnachten) – bitte einen Bankarbeitstag wählen")
 	}
 	j := s.d.Jahre[yearKey(v.Jahr)]
 	if j == nil || j.Abgeschlossen {
@@ -440,11 +476,9 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 	}
 	switch art {
 	case "vorauszahlung":
-		monat := faellig[:7]
-		for _, l := range s.d.Lastschriften {
-			if l.Art == "vorauszahlung" && strings.HasPrefix(l.Faellig, monat) {
-				return v, bad(fmt.Sprintf("Für %s %d gibt es schon einen Lauf mit Vorauszahlungen", monatsnamen[f.Month()-1], f.Year()))
-			}
+		monat := s.laufMonat(f)
+		if s.vorauszahlungEingezogenLocked(monat) {
+			return v, bad(fmt.Sprintf("Für %s %d gibt es schon einen Lauf mit Vorauszahlungen", monatsnamen[monat.Month()-1], monat.Year()))
 		}
 		ausgestellt := map[string]bool{}
 		for _, r := range s.d.Rechnungen {
@@ -468,7 +502,7 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 			case ausgestellt[id]:
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Garten %s (%s): Jahresrechnung %d ist schon ausgestellt – Vorauszahlung erst wieder nach dem Jahreswechsel", p.Gartennr, p.Name, v.Jahr))
 			default:
-				v.Posten = append(v.Posten, posten(m, m.Monatsbetrag, fmt.Sprintf("Vorauszahlung %s %d Garten %s Mitglied %s", monatsnamenKurz[f.Month()-1], f.Year(), p.Gartennr, p.Mitgliedsnr), ""))
+				v.Posten = append(v.Posten, posten(m, m.Monatsbetrag, fmt.Sprintf("Vorauszahlung %s %d Garten %s Mitglied %s", monatsnamenKurz[monat.Month()-1], monat.Year(), p.Gartennr, p.Mitgliedsnr), ""))
 			}
 		}
 	case "rechnungen":
@@ -492,8 +526,12 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 			switch {
 			case !ok || !m.Rechnungen:
 				continue
+			case len(r.Ratenplan) > 0: // vereinbart sind Raten: nicht den ganzen Rest auf einmal abbuchen
+				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s: Ratenzahlung vereinbart – wird nicht eingezogen. Zum Einziehen erst den Ratenplan löschen", r.Nummer))
 			case offenImLauf[r.ID]:
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s ist schon in einem Lastschrift-Lauf", r.Nummer))
+			case r.Einzug != nil && r.Einzug.Am > faellig: // auf der Rechnung steht ein späterer Tag
+				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s: Einzug ist für den %s angekündigt – bitte diesen Tag oder einen späteren wählen", r.Nummer, germanDate(r.Einzug.Am)))
 			default:
 				v.Posten = append(v.Posten, posten(m, openAmount(r), fmt.Sprintf("Rechnung %s Jahresabrechnung %d", r.Nummer, r.Jahr), r.ID))
 			}
@@ -579,6 +617,13 @@ func (s *Store) bucheLastschriftLocked(l LastschriftLauf, x LastschriftPosten, r
 			if r.ID != x.RechnungID {
 				continue
 			}
+			// inzwischen neu ausgestellt: die gültige Rechnung hat die Zahlung übernommen, also dort buchen
+			if r.Status != statusGueltig {
+				if g := s.validInvoiceLocked(r.Jahr, r.PaechterID); g != nil {
+					r = g
+				}
+			}
+			vorher := zahlungsText(r)
 			bezahlt := round2(paidAmount(r) + betrag)
 			r.BezahltBetrag = nil
 			switch {
@@ -591,6 +636,16 @@ func (s *Store) bucheLastschriftLocked(l LastschriftLauf, x LastschriftPosten, r
 				if bezahlt != zuZahlen(r) { // nach Gutschriften, wie bei der Eingabe von Hand
 					r.BezahltBetrag = &bezahlt
 				}
+			}
+			// je Rechnung ins Änderungsprotokoll, wie beim Eintragen von Hand (Prüfspur der Kasse)
+			switch nachher := zahlungsText(r); {
+			case nachher == vorher:
+			case nachher == "":
+				s.audit("Zahlung entfernt (Rücklastschrift): Rechnung %s (vorher %s)", r.Nummer, vorher)
+			case vorher == "":
+				s.audit("Zahlung eingetragen (Lastschrift): Rechnung %s, %s", r.Nummer, nachher)
+			default:
+				s.audit("Zahlung geändert (Lastschrift): Rechnung %s, %s (vorher %s)", r.Nummer, nachher, vorher)
 			}
 		}
 		return
@@ -638,8 +693,9 @@ func (a *App) handleRuecklastschrift(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, bad("Das Abrechnungsjahr dieses Laufs ist abgeschlossen – die Rücklastschrift bitte von Hand verbuchen"))
 		return
 	}
-	for k := range l.Posten {
-		x := &l.Posten[k]
+	posten := slices.Clone(l.Posten) // neue Liste statt Ändern an Ort und Stelle (Kopien des Laufs teilen sie sonst)
+	for k := range posten {
+		x := &posten[k]
 		if x.EndToEnd != in.EndToEnd {
 			continue
 		}
@@ -649,6 +705,7 @@ func (a *App) handleRuecklastschrift(w http.ResponseWriter, r *http.Request) {
 		}
 		a.st.bucheLastschriftLocked(*l, *x, -1)
 		x.Zurueck = time.Now().Format("2006-01-02")
+		l.Posten = posten
 		a.st.audit("Rücklastschrift: %s über %s", x.Referenz, fmtEUR(x.Betrag))
 		if err := a.st.saveLocked(); err != nil {
 			writeErr(w, err)
@@ -795,27 +852,39 @@ func (d *Data) sepaPersonEntfernen(id string) bool {
 	}
 	d.Mandate = rest
 	for i := range d.Lastschriften {
-		for k := range d.Lastschriften[i].Posten {
-			if x := &d.Lastschriften[i].Posten[k]; x.PaechterID == id {
-				x.PaechterID, x.MandatID, changed = "", "", true
+		l := &d.Lastschriften[i]
+		if !slices.ContainsFunc(l.Posten, func(x LastschriftPosten) bool { return x.PaechterID == id }) {
+			continue
+		}
+		posten := slices.Clone(l.Posten) // neue Liste statt Ändern an Ort und Stelle
+		for k := range posten {
+			if posten[k].PaechterID == id {
+				posten[k].PaechterID, posten[k].MandatID, changed = "", "", true
 			}
 		}
+		l.Posten = posten
 	}
 	return changed
+}
+
+// fristVorbei: Aufbewahrungsfrist des Laufs abgelaufen, Personenbezug aber noch da.
+func (l LastschriftLauf) fristVorbei(aktuell int) bool {
+	return !l.Bereinigt && fristAbgelaufen(jahrAusZeit(l.Faellig), aktuell)
 }
 
 func (d *Data) sepaBereinigen(aktuell int) int {
 	n := 0
 	for i := range d.Lastschriften {
 		l := &d.Lastschriften[i]
-		y, _ := strconv.Atoi(jahrVon(l.Faellig))
-		if l.Bereinigt || !fristAbgelaufen(y, aktuell) {
+		if !l.fristVorbei(aktuell) {
 			continue
 		}
-		for k := range l.Posten {
-			x := &l.Posten[k]
+		posten := slices.Clone(l.Posten) // neue Liste statt Ändern an Ort und Stelle
+		for k := range posten {
+			x := &posten[k]
 			x.Name, x.IBAN, x.BIC, x.PaechterID, x.MandatID, x.Zweck = fristAbgelaufenText, "", "", "", "", ""
 		}
+		l.Posten = posten
 		l.Bereinigt = true
 		n++
 	}

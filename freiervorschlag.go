@@ -53,7 +53,7 @@ func wunschPrueft(wunsch string, groesse float64, laube bool) (passt, passtNicht
 		entscheide(groesse >= grossAb, "groß")
 	}
 	switch {
-	case hat("ohne") && strings.Contains(w, "laube"):
+	case (hat("ohne") || hat("kein")) && strings.Contains(w, "laube"):
 		entscheide(!laube, "ohne Laube")
 	case hat("laube") || hat("hütte") || hat("huette"):
 		entscheide(laube, "mit Laube")

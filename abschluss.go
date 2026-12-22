@@ -57,8 +57,8 @@ func (s *Store) abschlussPruefungLocked(heute time.Time) abschlussAntwort {
 	}
 	if n := aktiv - len(fertig); n > 0 {
 		add("err", mehrzahl(n, "Pächter mit fehlenden Angaben", "Pächter mit fehlenden Angaben"), "Ohne Zählerstände und Stunden lässt sich keine Rechnung ausstellen. Nach dem Jahreswechsel werden die heutigen Stände zu Vorjahresständen.", "tab:eingabe", "Zählerstände")
-	} else {
-		add("ok", fmt.Sprintf("Angaben vollständig bei allen %d Pächtern", aktiv), "", "", "")
+	} else if aktiv > 0 {
+		add("ok", "Angaben vollständig bei "+mehrzahl(aktiv, "Pächter", "Pächtern"), "", "", "")
 	}
 
 	// 2. Rechnungen ausgestellt und noch passend?
@@ -77,7 +77,7 @@ func (s *Store) abschlussPruefungLocked(heute time.Time) abschlussAntwort {
 	case ohne > 0:
 		add("err", mehrzahl(ohne, "Rechnung noch nicht ausgestellt", "Rechnungen noch nicht ausgestellt"), "Erst ausstellen, dann abschließen – sonst fehlt die Rechnung im Archiv des Jahres.", "tab:rechnungen", "Rechnungen")
 	case len(fertig) > 0:
-		add("ok", fmt.Sprintf("Alle %d Rechnungen ausgestellt", len(fertig)), "", "", "")
+		add("ok", mehrzahl(len(fertig), "Rechnung", "Rechnungen")+" ausgestellt, keine fehlt", "", "", "")
 	}
 	if geaendert > 0 {
 		add("warn", mehrzahl(geaendert, "Rechnung passt nicht mehr zu den Daten", "Rechnungen passen nicht mehr zu den Daten"), "Nach dem Ausstellen wurden Werte geändert. Prüfen, ob eine korrigierte Rechnung nötig ist.", "tab:rechnungen", "Rechnungen")

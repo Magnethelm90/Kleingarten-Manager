@@ -37,12 +37,42 @@ func ibanGruppiert(iban string) string {
 	return b.String()
 }
 
-// naechsterBankarbeitstag verschiebt Samstag und Sonntag auf den Montag (Feiertage kennt das Programm nicht).
+// naechsterBankarbeitstag verschiebt Samstag und Sonntag auf den Montag und lässt Bankfeiertage aus (siehe bankarbeitstag).
 func naechsterBankarbeitstag(d time.Time) time.Time {
-	for d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+	for !bankarbeitstag(d) {
 		d = d.AddDate(0, 0, 1)
 	}
 	return d
+}
+
+// bankarbeitstag: kein Wochenende und kein TARGET2-Feiertag (Neujahr, Karfreitag, Ostermontag, 1. Mai,
+// 25. und 26. Dezember). An diesen Tagen werden im Euroraum keine Lastschriften ausgeführt.
+func bankarbeitstag(d time.Time) bool {
+	if wd := d.Weekday(); wd == time.Saturday || wd == time.Sunday {
+		return false
+	}
+	m, t := d.Month(), d.Day()
+	if (m == time.January && t == 1) || (m == time.May && t == 1) || (m == time.December && (t == 25 || t == 26)) {
+		return false
+	}
+	ostern := ostersonntag(d.Year())
+	tag := time.Date(d.Year(), m, t, 0, 0, 0, 0, time.UTC)
+	return !tag.Equal(ostern.AddDate(0, 0, -2)) && !tag.Equal(ostern.AddDate(0, 0, 1))
+}
+
+// ostersonntag nach der Gaußschen Osterformel (gregorianischer Kalender, Variante von Meeus).
+func ostersonntag(jahr int) time.Time {
+	a, b, c := jahr%19, jahr/100, jahr%100
+	d, e := b/4, b%4
+	f := (b + 8) / 25
+	g := (b - f + 1) / 3
+	h := (19*a + b - d - g + 15) % 30
+	i, k := c/4, c%4
+	l := (32 + 2*e + 2*i - h - k) % 7
+	m := (a + 11*h + 22*l) / 451
+	monat := (h + l - 7*m + 114) / 31
+	tag := (h+l-7*m+114)%31 + 1
+	return time.Date(jahr, time.Month(monat), tag, 0, 0, 0, 0, time.UTC)
 }
 
 func feld(pdf *fpdf.Fpdf, x, y, w float64, label, wert string) {
@@ -197,8 +227,8 @@ func buildVorabankuendigung(s Settings, sepa SepaEinstellungen, jahr int, l []vo
 		var termine []string
 		for mo := 1; mo <= 12; mo++ {
 			d := naechsterBankarbeitstag(time.Date(jahr, time.Month(mo), tag, 0, 0, 0, 0, time.UTC))
-			if d.Before(heute) {
-				continue
+			if d.Format("2006-01-02") <= heute.Format("2006-01-02") {
+				continue // tagesgenau: heute und früher sind schon gelaufen
 			}
 			termine = append(termine, d.Format("02.01.2006"))
 		}

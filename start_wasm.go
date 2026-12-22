@@ -79,6 +79,12 @@ func main() {
 
 // demoAnfrage spielt eine Anfrage der Oberfläche gegen das Programm ab, als käme sie über 127.0.0.1.
 func demoAnfrage(h http.Handler, methode, adresse string, kopf map[string]string, inhalt []byte) (rec *httptest.ResponseRecorder) {
+	defer func() { // auch eine ungültige Adresse (NewRequest) darf die Demo nicht beenden
+		if f := recover(); f != nil {
+			rec = httptest.NewRecorder()
+			writeJSON(rec, http.StatusInternalServerError, map[string]string{"error": fmt.Sprint("Interner Fehler: ", f)})
+		}
+	}()
 	var body io.Reader = http.NoBody
 	if len(inhalt) > 0 {
 		body = bytes.NewReader(inhalt)
@@ -94,12 +100,6 @@ func demoAnfrage(h http.Handler, methode, adresse string, kopf map[string]string
 		req.Header.Set("X-GA-Request", "1") // Formular-Uploads ohne eigenen Kopf, z. B. aus einem <form>
 	}
 	rec = httptest.NewRecorder()
-	defer func() {
-		if f := recover(); f != nil {
-			rec = httptest.NewRecorder()
-			writeJSON(rec, http.StatusInternalServerError, map[string]string{"error": fmt.Sprint("Interner Fehler: ", f)})
-		}
-	}()
 	h.ServeHTTP(rec, req)
 	return rec
 }

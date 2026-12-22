@@ -72,7 +72,8 @@ func buildWartelistenBrief(s Settings, b Bewerber, art, garten, datum string) ([
 			wo = "der Garten " + garten
 		}
 		besichtigung := "Gern zeigen wir Ihnen den Garten bei einer Besichtigung. Bitte melden Sie sich beim Vorstand, dann vereinbaren wir einen Termin."
-		if b.BesichtigungAm != "" {
+		// nur ein kommender Termin für genau diesen Garten; ein alter oder der eines anderen Gartens wäre irreführend
+		if b.BesichtigungAm >= datum && b.BesichtigungAm != "" && (garten == "" || b.BesichtigungGarten == "" || strings.EqualFold(garten, b.BesichtigungGarten)) {
 			zeit := germanDate(b.BesichtigungAm)
 			if b.BesichtigungUm != "" {
 				zeit += " um " + b.BesichtigungUm + " Uhr"
@@ -93,10 +94,7 @@ func buildWartelistenBrief(s Settings, b Bewerber, art, garten, datum string) ([
 	pdf.CellFormat(rightX-leftX, 7, titel, "", 0, "L", false, 0, "")
 	pdf.SetTextColor(0, 0, 0)
 	y += 11
-	pdf.SetFont("lib", "", 10)
-	pdf.SetXY(leftX, y)
-	pdf.MultiCell(rightX-leftX, 5.2, gruss+"\n\n"+text, "", "L", false)
-	y = pdf.GetY() + 8
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.2, "", 10, gruss+"\n\n"+text, 280, neueSeiteOben(pdf)) + 8
 	grussUnterschrift(pdf, s, y)
 	return pdfBytes(pdf)
 }

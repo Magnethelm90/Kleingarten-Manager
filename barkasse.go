@@ -121,8 +121,10 @@ func (a *App) handleBarbuchung(w http.ResponseWriter, r *http.Request) {
 	for i := range j.Barkasse {
 		if in.ID != "" && j.Barkasse[i].ID == in.ID {
 			in.BelegNr = j.Barkasse[i].BelegNr // die Belegnummer bleibt, sie steht auf dem Papierbeleg
+			alt := j.Barkasse[i]
 			j.Barkasse[i] = in
-			a.st.audit("Barkasse %d: Beleg %d geändert", jahr, in.BelegNr)
+			// wie bei den Ausgaben: was vorher und nachher gebucht war, gehört in die Prüfspur der Kasse
+			a.st.audit("Barkasse %d: Beleg %d geändert: %s (vorher %s)", jahr, in.BelegNr, barbuchungKurz(in), barbuchungKurz(alt))
 			a.speichernUndAntworten(w, a.st.barkasseLocked(jahr, 20))
 			return
 		}
@@ -151,7 +153,7 @@ func (a *App) handleBarbuchungLoeschen(w http.ResponseWriter, r *http.Request) {
 		for i, b := range j.Barkasse {
 			if b.ID == r.PathValue("id") {
 				j.Barkasse = append(j.Barkasse[:i], j.Barkasse[i+1:]...)
-				a.st.audit("Barkasse %d: Beleg %d gelöscht", jahr, b.BelegNr)
+				a.st.audit("Barkasse %d: Beleg %d gelöscht (%s)", jahr, b.BelegNr, barbuchungKurz(b))
 				a.speichernUndAntworten(w, a.st.barkasseLocked(jahr, 20))
 				return
 			}
@@ -181,13 +183,20 @@ func (a *App) handleBarAnfang(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j := a.st.ensureYear(jahr)
+	anfangText := func(p *float64) string {
+		if p == nil {
+			return "aus dem Vorjahr"
+		}
+		return fmtEUR(*p)
+	}
+	vorher := anfangText(j.BarAnfang)
 	if in.Betrag != nil {
 		v := round2(*in.Betrag)
 		j.BarAnfang = &v
 	} else {
 		j.BarAnfang = nil
 	}
-	a.st.audit("Barkasse %d: Anfangsbestand geändert", jahr)
+	a.st.audit("Barkasse %d: Anfangsbestand %s (vorher %s)", jahr, anfangText(j.BarAnfang), vorher)
 	a.speichernUndAntworten(w, a.st.barkasseLocked(jahr, 20))
 }
 
@@ -217,6 +226,11 @@ func (a *App) kassenbuchPDF(r *http.Request) ([]byte, string, error) {
 		[]string{"Beleg", "Datum", "Buchungstext", "Kategorie", "Einnahme", "Ausgabe", "Bestand"}, []float64{16, 24, 92, 40, 28, 28, 29}, zeilen, 9)
 	out, err := pdfBytes(pdf)
 	return out, fmt.Sprintf("Kassenbuch-Barkasse-%d.pdf", jahr), err
+}
+
+// barbuchungKurz beschreibt eine Buchung der Barkasse fürs Änderungsprotokoll.
+func barbuchungKurz(b Barbuchung) string {
+	return fmt.Sprintf("%s, %s am %s", b.Text, fmtEUR(b.Betrag), germanDate(b.Datum))
 }
 
 // barkasseAufgabenLocked: ein negativer Bestand ist bei Bargeld unmöglich und deutet auf einen Buchungsfehler hin.

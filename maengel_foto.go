@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"image"
 	"image/color"
-	"image/draw"
 	"image/jpeg"
 	_ "image/png"
 	"io"
@@ -104,7 +103,6 @@ func fotoVerarbeiten(data []byte) ([]byte, error) {
 	}
 	nw, nh := max(1, int(float64(ow)*faktor)), max(1, int(float64(oh)*faktor))
 	out := image.NewRGBA(image.Rect(0, 0, nw, nh))
-	draw.Draw(out, out.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 	for y := 0; y < nh; y++ {
 		for x := 0; x < nw; x++ {
 			// Zielpunkt → Punkt im ausgerichteten Bild → Punkt im Original
@@ -112,15 +110,25 @@ func fotoVerarbeiten(data []byte) ([]byte, error) {
 			ax, ay = min(ax, ow-1), min(ay, oh-1)
 			sx, sy := ax, ay
 			switch drehung {
+			case 2: // 2, 4, 5, 7: zusätzlich gespiegelt
+				sx, sy = w-1-ax, ay
 			case 3:
 				sx, sy = w-1-ax, h-1-ay
+			case 4:
+				sx, sy = ax, h-1-ay
+			case 5:
+				sx, sy = ay, ax
 			case 6:
 				sx, sy = ay, h-1-ax
+			case 7:
+				sx, sy = w-1-ay, h-1-ax
 			case 8:
 				sx, sy = w-1-ay, ax
 			}
 			sx, sy = min(max(sx, 0), w-1), min(max(sy, 0), h-1)
-			out.Set(x, y, img.At(b.Min.X+sx, b.Min.Y+sy))
+			r, g, bl, alpha := img.At(b.Min.X+sx, b.Min.Y+sy).RGBA()
+			weiss := 0xffff - alpha // durchsichtige Stellen (PNG) weiß statt schwarz
+			out.SetRGBA(x, y, color.RGBA{uint8((r + weiss) >> 8), uint8((g + weiss) >> 8), uint8((bl + weiss) >> 8), 255})
 		}
 	}
 	var buf bytes.Buffer

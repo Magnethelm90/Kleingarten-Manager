@@ -54,7 +54,10 @@ textarea { width:100%; height:6em; font:12px monospace; }
   try { eingaben = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { eingaben = {}; }
   function sichern() { try { localStorage.setItem(KEY, JSON.stringify(eingaben)); } catch (e) { /* ohne Speicher weiterarbeiten */ } }
   function zahl(s) {
-    s = String(s == null ? '' : s).trim().replace(',', '.');
+    // wie parseNum in web/app.js: »1.234,5« und »1.234« sind deutsche Schreibweise
+    s = String(s == null ? '' : s).trim();
+    if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
     if (s === '') return null;
     var n = Number(s);
     return (n >= 0 && n < 1e9) ? n : -1;
@@ -113,7 +116,7 @@ textarea { width:100%; height:6em; font:12px monospace; }
     if (z.stromNr) nummern.push('Stromzähler ' + z.stromNr);
     k.appendChild(el('div', 'nr', nummern.join(' · ') || 'Keine Zählernummer eingetragen'));
     k.appendChild(feld(z, 'wasser', 'Wasser', z.wasserNr, z.wasserVJ, k));
-    k.appendChild(feld(z, 'strom', 'Strom', z.stromNr, z.stromVJ, k));
+    if (!z.ohneStrom) k.appendChild(feld(z, 'strom', 'Strom', z.stromNr, z.stromVJ, k));
     k.dataset.suche = (z.garten + ' ' + z.name).toLowerCase();
     liste.appendChild(k); karten.push(k);
   });

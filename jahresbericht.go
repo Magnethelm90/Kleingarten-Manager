@@ -144,8 +144,8 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 		pdf.SetFont("lib", "", 7.5)
 		pdf.SetTextColor(110, 110, 110)
 		pdf.SetXY(leftX, 287)
-		pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Jahresbericht %d · Stand %s · Seite %d von {nb}", s.VereinName, d.Jahr,
-			d.ErstelltAm.Format("02.01.2006"), pdf.PageNo()), "", 0, "C", false, 0, "")
+		pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Jahresbericht %d · Stand %s · Seite %d von {nb}", s.VereinName, d.Jahr,
+			d.ErstelltAm.Format("02.01.2006"), pdf.PageNo()), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
 	y := 0.0
@@ -369,7 +369,8 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 	// Vereinsleben
 	ueberschrift("Vereinsleben")
 	punkt := func(t string) {
-		platz(7)
+		pdf.SetFont("lib", "", 10)
+		platz(6*float64(len(pdf.SplitText(t, rightX-leftX-6))) + 1) // lange Texte brauchen mehrere Zeilen
 		pdf.SetFillColor(mr, mg, mb)
 		pdf.Circle(leftX+3, y+3, 0.9, "F")
 		pdf.SetFont("lib", "", 10)
@@ -400,13 +401,13 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 			fmtFlex(s.Pflichtstunden), d.PflichtOK, d.MitStunden, fmtFlex(d.Stunden)))
 	}
 	if d.Einsaetze > 0 {
-		punkt(fmt.Sprintf("%d Arbeitseinsätze in der Anlage.", d.Einsaetze))
+		punkt(mehrzahl(d.Einsaetze, "Arbeitseinsatz", "Arbeitseinsätze") + " in der Anlage.")
 	}
 	if d.Maengel > 0 {
-		punkt(fmt.Sprintf("Bei den Begehungen wurden %d Mängel festgestellt, davon sind %d beseitigt.", d.Maengel, d.MaengelErledigt))
+		punkt(fmt.Sprintf("Bei den Begehungen festgestellt: %s, davon beseitigt: %d.", mehrzahl(d.Maengel, "Mangel", "Mängel"), d.MaengelErledigt))
 	}
 	if n := len(d.Beschluesse); n > 0 {
-		punkt(fmt.Sprintf("%d Beschlüsse im Beschlussbuch:", n))
+		punkt(mehrzahl(n, "Beschluss", "Beschlüsse") + " im Beschlussbuch:")
 		for i, b := range d.Beschluesse {
 			if i >= 8 {
 				punkt(fmt.Sprintf("… und %d weitere.", n-i))
@@ -424,7 +425,10 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 			if y+6.5 > 280 {
 				break // nur so viele Termine, wie noch auf die Seite passen
 			}
-			dt, _ := parseDate(t.Datum)
+			dt, err := parseDate(t.Datum)
+			if err != nil {
+				continue
+			}
 			pdf.SetFont("lib", "B", 10)
 			pdf.SetXY(leftX+2, y)
 			pdf.CellFormat(28, 6, wochentage[dt.Weekday()]+" "+dt.Format("02.01.2006"), "", 0, "L", false, 0, "")

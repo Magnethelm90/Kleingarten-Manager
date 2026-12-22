@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/go-pdf/fpdf"
 	qrcode "github.com/skip2/go-qrcode"
@@ -131,21 +132,22 @@ const invoiceMaxY = 290.0
 // buildInvoice erzeugt die Rechnung auf einer A4-Seite. Das Standardlayout bleibt unverändert;
 // nur wenn ein längerer Hinweistext die Seite sprengen würde, werden einige Leerabstände im
 // oberen Teil schrittweise verkleinert, bis alles passt.
-func buildInvoice(s Settings, p Paechter, a Ablesung, r Result) ([]byte, error) {
-	_, out, err := layoutFit(s, p, a, r, true)
+// e = Einzug per Lastschrift, nil = Überweisung.
+func buildInvoice(s Settings, p Paechter, a Ablesung, r Result, e *Einzug) ([]byte, error) {
+	_, out, err := layoutFit(s, p, a, r, e, true)
 	return out, err
 }
 
 // layoutFit ermittelt, wie stark die Leerabstände verkleinert werden müssen, damit die Rechnung auf
 // eine Seite passt (0 = Standardlayout). Mit wantPDF wird die fertige PDF des erfolgreichen Versuchs
 // gleich mitgeliefert, sonst nur gezeichnet (günstiger, z. B. für Sammeldateien).
-func layoutFit(s Settings, p Paechter, a Ablesung, r Result, wantPDF bool) (float64, []byte, error) {
+func layoutFit(s Settings, p Paechter, a Ablesung, r Result, e *Einzug, wantPDF bool) (float64, []byte, error) {
 	if !r.Vollstaendig {
 		return 0, nil, errors.New("Rechnung unvollständig: " + r.Status)
 	}
 	for squeeze := 0.0; squeeze <= 1.0001; squeeze += 0.1 {
 		pdf := newInvoiceDoc("Rechnung "+invoiceNumber(s, p), s)
-		if ende := drawInvoicePage(pdf, s, p, a, r, squeeze); ende > invoiceMaxY {
+		if ende := drawInvoicePage(pdf, s, p, a, r, e, squeeze); ende > invoiceMaxY {
 			continue
 		}
 		if !wantPDF {
@@ -163,6 +165,7 @@ type invoiceItem struct {
 	P Paechter
 	A Ablesung
 	R Result
+	E *Einzug
 }
 
 // buildInvoicesCombined setzt mehrere Rechnungen (je eine Seite) in einer PDF-Datei zusammen,
@@ -173,11 +176,11 @@ func buildInvoicesCombined(items []invoiceItem, title string) ([]byte, error) {
 	}
 	pdf := newInvoiceDoc(title, items[0].S)
 	for _, it := range items {
-		sq, _, err := layoutFit(it.S, it.P, it.A, it.R, false)
+		sq, _, err := layoutFit(it.S, it.P, it.A, it.R, it.E, false)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", invoiceNumber(it.S, it.P), err)
 		}
-		drawInvoicePage(pdf, it.S, it.P, it.A, it.R, sq)
+		drawInvoicePage(pdf, it.S, it.P, it.A, it.R, it.E, sq)
 	}
 	return pdfBytes(pdf)
 }
@@ -196,7 +199,7 @@ func newInvoiceDoc(title string, s Settings) *fpdf.Fpdf {
 
 // drawInvoicePage fügt dem Dokument eine Seite mit der Rechnung hinzu und gibt die Position
 // der letzten Zeile zurück.
-func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Result, squeeze float64) float64 {
+func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Result, e *Einzug, squeeze float64) float64 {
 	gap := func(mm float64) float64 { return mm * (1 - 0.8*squeeze) }
 	tr := func(s string) string { return s }
 	pdf.AddPage()
@@ -308,7 +311,7 @@ func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Resul
 		span(1, 1, gpLabel, "R")
 		span(2, 2, fmtEUR(gp), "R")
 		span(3, 3, preisLabel, "R")
-		span(4, 4, fmtEUR(preis), "R")
+		span(4, 4, fmtPreis(preis), "R")
 		span(5, 5, sumLabel, "R")
 		font("B", 10)
 		span(6, 6, fmtEUR(summe), "R")
@@ -453,9 +456,14 @@ func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Resul
 	einspruch := fmt.Sprintf("Bei Unstimmigkeiten der Rechnung sind diese bis %d Tage nach Eingang beim Vorstand anzuzeigen. "+
 		"Nach Ablauf dieser Frist gilt die Rechnung als angenommen.", s.EinspruchTage)
 	var pay string
-	if guthaben || r.Gesamt == 0 {
+	switch {
+	case guthaben:
 		pay = "Es ergibt sich ein Guthaben zu Ihren Gunsten. " + einspruch
-	} else {
+	case r.Gesamt == 0:
+		pay = "Die Rechnung ist ausgeglichen, es ist nichts zu zahlen. " + einspruch
+	case e != nil:
+		pay = fmt.Sprintf("Der Gesamtbetrag wird %s eingezogen. Bitte überweisen Sie nichts und sorgen Sie für ausreichende Deckung des Kontos. %s", e.satz(), einspruch)
+	default:
 		pay = fmt.Sprintf("Der Gesamtbetrag ist bis zum %s auf das Konto der %s, IBAN: %s; BIC: %s, Verwendungszweck: %s (*), zu überweisen. %s "+
 			"Bei Verspätung der Überweisung werden Mahngebühren bzw. Verzugszinsen angerechnet.",
 			germanDate(s.Zahlungsziel), s.BankName, s.IBAN, s.BIC, invoiceNumber(s, p), einspruch)
@@ -465,7 +473,8 @@ func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Resul
 	const qrSize = 24.0
 	textW := rightX - leftX
 	var qrPNG []byte
-	if !guthaben && r.Gesamt != 0 && ibanGueltig(s.IBAN) {
+	ueberweisen := !guthaben && r.Gesamt != 0 && e == nil
+	if ueberweisen && ibanGueltig(s.IBAN) {
 		if png, err := qrcode.Encode(epcQRPayload(s, p, absf(r.Gesamt)), qrcode.Medium, 300); err == nil {
 			qrPNG = png
 			textW = rightX - leftX - qrSize - 5
@@ -490,13 +499,12 @@ func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Resul
 		}
 	}
 	y += 2
-	if !guthaben && r.Gesamt != 0 {
+	if ueberweisen {
 		font("", 9)
 		text(leftX, rightX-leftX, "(*) Bei Zahlungsvorgängen bitte angeben!", "L")
 		next(rowH + 3)
 	}
-	font("", 10)
-	text(leftX, rightX-leftX, s.Brieftexte.text("unterschrift", nil), "L")
+	text(leftX, rightX-leftX, passendKlein(pdf, s.Brieftexte.text("unterschrift", nil), rightX-leftX, 10, 7), "L")
 	next(rowH + 3)
 	font("", 8)
 	text(leftX, rightX-leftX, "Die Rechnung wird maschinell erstellt und ist ohne Unterschrift gültig.", "L")
@@ -514,6 +522,13 @@ func buildMahnung(s Settings, p Paechter, rec *Rechnung, stufe int, frist string
 	offen := openAmount(rec)
 	if offen <= 0 {
 		return nil, errors.New("diese Rechnung ist bereits vollständig bezahlt")
+	}
+	// Bei einem Ratenplan wird nur gemahnt, was schon fällig war; die späteren Raten laufen weiter
+	heute := time.Now().Format("2006-01-02")
+	raten := len(rec.Ratenplan) > 0
+	fordern := faelligerBetrag(rec, heute)
+	if fordern <= 0.004 {
+		return nil, errors.New("nach dem Ratenplan ist noch keine Rate überfällig")
 	}
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.AddUTF8FontFromBytes("lib", "", fontRegular)
@@ -557,11 +572,15 @@ func buildMahnung(s Settings, p Paechter, rec *Rechnung, stufe int, frist string
 	next(adressZeile(pdf, leftX, y, p.PLZOrt, "") - rowH)
 
 	next(rowH + 4)
+	zielText := "Zahlungsziel war:"
+	if raten {
+		zielText = "Rate war fällig am:"
+	}
 	meta := [][2]string{
 		{"Mitgliedsnr.:", p.Mitgliedsnr},
 		{"Rechnungsnr.:", invoiceNumber(s, p)},
 		{"Rechnungsdatum:", germanDate(s.Rechnungsdatum)},
-		{"Zahlungsziel war:", germanDate(faelligAm(rec))},
+		{zielText, germanDate(faelligAm(rec))},
 	}
 	for _, m := range meta {
 		font("", 10)
@@ -583,15 +602,26 @@ func buildMahnung(s Settings, p Paechter, rec *Rechnung, stufe int, frist string
 	font("", 10)
 	bezahlt := paidAmount(rec)
 	var body string
-	if bezahlt > 0 {
+	switch n := ueberfaelligeRaten(rec, heute); {
+	case raten:
+		body = fmt.Sprintf("Für die Rechnung %s vom %s über %s haben wir Ratenzahlung vereinbart. ", invoiceNumber(s, p), germanDate(s.Rechnungsdatum), fmtEUR(zuZahlen(rec)))
+		if bezahlt > 0 {
+			body += fmt.Sprintf("Bisher sind %s eingegangen. ", fmtEUR(bezahlt))
+		}
+		if n > 1 {
+			body += fmt.Sprintf("Inzwischen sind %d Raten überfällig, die älteste seit dem %s. Zusammen fehlen %s.", n, germanDate(faelligAm(rec)), fmtEUR(fordern))
+		} else {
+			body += fmt.Sprintf("Die am %s fällige Rate ist nicht vollständig eingegangen. Es fehlen %s.", germanDate(faelligAm(rec)), fmtEUR(fordern))
+		}
+		if rest := round2(offen - fordern); rest > 0.004 {
+			body += fmt.Sprintf(" Die weiteren Raten über zusammen %s bleiben zu den vereinbarten Terminen fällig.", fmtEUR(rest))
+		}
+	case bezahlt > 0:
 		body = fmt.Sprintf("Für die Rechnung %s vom %s ist bislang ein Teilbetrag von %s eingegangen. Der restliche Betrag von %s ist bis heute nicht bei uns eingegangen.",
 			invoiceNumber(s, p), germanDate(s.Rechnungsdatum), fmtEUR(bezahlt), fmtEUR(offen))
-	} else {
+	default:
 		body = fmt.Sprintf("Für die Rechnung %s vom %s über %s ist bei uns noch kein Zahlungseingang zu verzeichnen.",
 			invoiceNumber(s, p), germanDate(s.Rechnungsdatum), fmtEUR(offen))
-	}
-	if len(rec.Ratenplan) > 0 {
-		body += fmt.Sprintf(" Wir hatten Ratenzahlung vereinbart; die fällige Rate war bis zum %s zu zahlen.", germanDate(faelligAm(rec)))
 	}
 	if zusatz := strings.TrimSpace(s.Brieftexte.text(fmt.Sprintf("mahnung%d", stufe), nil)); zusatz != "" {
 		body += " " + zusatz
@@ -602,14 +632,18 @@ func buildMahnung(s Settings, p Paechter, rec *Rechnung, stufe int, frist string
 	hline(y, 0.2)
 	next(3)
 
-	betragsBox(pdf, s, colX[3]-4, y, "Noch offener Betrag:", fmtEUR(offen))
+	boxText, wort := "Noch offener Betrag:", "offenen"
+	if raten {
+		boxText, wort = "Überfälliger Betrag:", "überfälligen"
+	}
+	betragsBox(pdf, s, colX[3]-4, y, boxText, fmtEUR(fordern))
 	next(9 + 4)
 
 	const qrSize = 24.0
 	textW := rightX - leftX
 	var qrPNG []byte
 	if ibanGueltig(s.IBAN) { // wie bei der Rechnung: kein GiroCode mit Platzhalter- oder Tipp-Fehler-IBAN
-		if png, err := qrcode.Encode(epcQRPayload(s, p, offen), qrcode.Medium, 300); err == nil {
+		if png, err := qrcode.Encode(epcQRPayload(s, p, fordern), qrcode.Medium, 300); err == nil {
 			qrPNG = png
 			textW = rightX - leftX - qrSize - 5
 		}
@@ -618,9 +652,9 @@ func buildMahnung(s Settings, p Paechter, rec *Rechnung, stufe int, frist string
 	if frist != "" {
 		bis = "bis zum " + germanDate(frist)
 	}
-	pay := fmt.Sprintf("Bitte den offenen Betrag von %s %s auf das Konto der %s, IBAN: %s; BIC: %s, Verwendungszweck: %s (*) überweisen. "+
+	pay := fmt.Sprintf("Bitte den %s Betrag von %s %s auf das Konto der %s, IBAN: %s; BIC: %s, Verwendungszweck: %s (*) überweisen. "+
 		"%s",
-		fmtEUR(offen), bis, s.BankName, s.IBAN, s.BIC, invoiceNumber(s, p), s.Brieftexte.text("mahnungSchluss", nil))
+		wort, fmtEUR(fordern), bis, s.BankName, s.IBAN, s.BIC, invoiceNumber(s, p), s.Brieftexte.text("mahnungSchluss", nil))
 	qrTop := y
 	font("", 10)
 	pdf.SetXY(leftX, y)
@@ -640,8 +674,7 @@ func buildMahnung(s Settings, p Paechter, rec *Rechnung, stufe int, frist string
 	font("", 9)
 	text(leftX, rightX-leftX, "(*) Bei Zahlungsvorgängen bitte angeben!", "L")
 	next(rowH + 3)
-	font("", 10)
-	text(leftX, rightX-leftX, s.Brieftexte.text("unterschrift", nil), "L")
+	text(leftX, rightX-leftX, passendKlein(pdf, s.Brieftexte.text("unterschrift", nil), rightX-leftX, 10, 7), "L")
 	next(rowH + 3)
 	font("", 8)
 	text(leftX, rightX-leftX, "Dieses Schreiben wird maschinell erstellt und ist ohne Unterschrift gültig.", "L")

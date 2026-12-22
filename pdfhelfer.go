@@ -72,12 +72,21 @@ func pdfBytes(pdf *fpdf.Fpdf) (out []byte, err error) {
 			out, err = nil, bad("Das PDF ließ sich nicht erstellen: Ein Text enthält ein Zeichen, das die Schrift nicht kennt (z. B. ein Emoji). Bitte den Text ändern.")
 		}
 	}()
+	if pdfPruefer != nil {
+		pdf.SetCompression(false) // nur in Tests: damit die Prüfung die Textpositionen lesen kann
+	}
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
 		return nil, err
 	}
+	if pdfPruefer != nil {
+		pdfPruefer(buf.Bytes())
+	}
 	return buf.Bytes(), nil
 }
+
+// pdfPruefer bekommt in Tests jedes erzeugte PDF (unkomprimiert), z. B. um Text außerhalb der Seite zu finden.
+var pdfPruefer func(raw []byte)
 
 var langeWochentage = []string{"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"}
 
@@ -116,4 +125,36 @@ func dateinameKodiert(name string) string {
 		}
 	}
 	return b.String()
+}
+
+// fliesstext setzt einen (auch sehr langen) Text Zeile für Zeile ab y und beginnt eine neue Seite, sobald die nächste
+// Zeile unter »unten« rutschen würde – MultiCell bei abgeschaltetem automatischem Umbruch schriebe sonst über den
+// Seitenrand hinaus, und der Rest fehlte im Ausdruck. neueSeite legt die Seite an (samt Fußzeile der alten Seite)
+// und liefert die neue Startposition. Leere Zeilen im Text ergeben einen kleinen Abstand. Liefert das neue y.
+func fliesstext(pdf *fpdf.Fpdf, y, x, w, zeilenH float64, stil string, groesse float64, text string, unten float64, neueSeite func() float64) float64 {
+	for _, absatz := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		if strings.TrimSpace(absatz) == "" {
+			y += zeilenH * 0.6
+			continue
+		}
+		pdf.SetFont("lib", stil, groesse)
+		for _, zeile := range pdf.SplitText(absatz, w) {
+			if y+zeilenH > unten {
+				y = neueSeite()
+				pdf.SetFont("lib", stil, groesse)
+			}
+			pdf.SetXY(x, y)
+			pdf.CellFormat(w, zeilenH, zeile, "", 0, "L", false, 0, "")
+			y += zeilenH
+		}
+	}
+	return y
+}
+
+// neueSeiteOben: einfache Fortsetzungsseite ohne Kopf, Text beginnt 20 mm unter dem oberen Rand.
+func neueSeiteOben(pdf *fpdf.Fpdf) func() float64 {
+	return func() float64 {
+		pdf.AddPage()
+		return 20
+	}
 }

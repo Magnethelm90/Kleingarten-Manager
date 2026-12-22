@@ -68,7 +68,7 @@ func nameTokensEnthalten(text, name string) bool {
 	return n >= 2
 }
 
-var mitgliedsnrImText = regexp.MustCompile(`(?i)mitglied\w*[\s.\-]*(?:nr|nummer)?[\s.:#\-]*(\d{1,10})`)
+var mitgliedsnrImText = regexp.MustCompile(`(?i)mitglied\p{L}*[\s.\-]*(?:nr|nummer)?[\s.:#\-]*(\d{1,10})`)
 
 // mitgliedsnrAusZweck liefert die Mitgliedsnummer, wenn der Verwendungszweck eine nennt.
 func mitgliedsnrAusZweck(zweck string) string {

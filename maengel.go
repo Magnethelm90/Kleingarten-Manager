@@ -6,6 +6,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -50,6 +51,13 @@ func stufeGueltig(k string) bool {
 		}
 	}
 	return false
+}
+
+// kopie liefert einen Mangel, den man nach dem Freigeben der Datensperre noch lesen darf: Stufen ist eine Map, die
+// sonst mit dem Original geteilt wäre (gleichzeitiges Lesen und Schreiben einer Map beendet das Programm).
+func (m Mangel) kopie() Mangel {
+	m.Stufen = maps.Clone(m.Stufen)
+	return m
 }
 
 // hoechsteStufe: wie weit der Fahrplan bei diesem Mangel ist (-1 = noch kein Schreiben).
@@ -232,10 +240,12 @@ func (a *App) handleMaengelStufe(w http.ResponseWriter, r *http.Request) {
 	for i := range a.st.d.Maengel {
 		m := &a.st.d.Maengel[i]
 		if m.Gartennr == in.Gartennr && m.ErledigtAm == "" {
-			if m.Stufen == nil {
-				m.Stufen = map[string]string{}
+			stufen := maps.Clone(m.Stufen) // neu bauen: Kopien des Mangels teilen sich sonst die Map
+			if stufen == nil {
+				stufen = map[string]string{}
 			}
-			m.Stufen[in.Stufe], m.Frist = heute, in.Frist
+			stufen[in.Stufe] = heute
+			m.Stufen, m.Frist = stufen, in.Frist
 			n++
 		}
 	}
@@ -337,7 +347,7 @@ func buildBegehungsliste(s Settings, l []begehungZeile) ([]byte, error) {
 		pdf.SetFont("lib", "B", 15)
 		pdf.SetTextColor(mr, mg, mb)
 		pdf.SetXY(left, 11)
-		pdf.CellFormat(right-left, 7, "Begehungsliste – "+s.VereinName, "", 0, "L", false, 0, "")
+		pdf.CellFormat(right-left, 7, passendKleinStil(pdf, "B", "Begehungsliste – "+s.VereinName, right-left, 15, 9), "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 		pdf.SetFont("lib", "", 10)
 		pdf.SetXY(left, 19)
@@ -357,7 +367,7 @@ func buildBegehungsliste(s Settings, l []begehungZeile) ([]byte, error) {
 		pdf.SetFont("lib", "", 7.5)
 		pdf.SetTextColor(90, 90, 90)
 		pdf.SetXY(left, 199)
-		pdf.CellFormat(right-left, 4, fmt.Sprintf("%s · Begehungsliste · Seite %d von {nb}", s.VereinName, pdf.PageNo()), "", 0, "R", false, 0, "")
+		pdf.CellFormat(right-left, 4, passendKlein(pdf, fmt.Sprintf("%s · Begehungsliste · Seite %d von {nb}", s.VereinName, pdf.PageNo()), right-left, 7.5, 5), "", 0, "R", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	}
 	seite()
@@ -436,8 +446,7 @@ func buildMaengelschreiben(s Settings, p Paechter, ms []Mangel, frist, stufe str
 	case "zweit":
 		einleitung = "trotz unserer Aufforderung und Erinnerung sind die folgenden Mängel in Ihrem Garten nicht beseitigt:"
 	}
-	pdf.MultiCell(rightX-leftX, 5.2, s.Brieftexte.text("anrede", nil)+"\n\n"+einleitung, "", "L", false)
-	y = pdf.GetY() + 3
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.2, "", 10, s.Brieftexte.text("anrede", nil)+"\n\n"+einleitung, 280, neueSeiteOben(pdf)) + 3
 	for i, m := range ms {
 		if y > 262 {
 			pdf.AddPage()
@@ -447,12 +456,9 @@ func buildMaengelschreiben(s Settings, p Paechter, ms []Mangel, frist, stufe str
 		pdf.SetXY(leftX, y)
 		pdf.CellFormat(8, 5.2, fmt.Sprintf("%d.", i+1), "", 0, "L", false, 0, "")
 		pdf.SetXY(leftX+8, y)
-		pdf.CellFormat(rightX-leftX-8, 5.2, fmt.Sprintf("%s – festgestellt am %s", m.Art, germanDate(m.Datum)), "", 0, "L", false, 0, "")
+		pdf.CellFormat(rightX-leftX-8, 5.2, passendKleinStil(pdf, "B", fmt.Sprintf("%s – festgestellt am %s", m.Art, germanDate(m.Datum)), rightX-leftX-8, 10, 7), "", 0, "L", false, 0, "")
 		y += 5.4
-		pdf.SetFont("lib", "", 10)
-		pdf.SetXY(leftX+8, y)
-		pdf.MultiCell(rightX-leftX-8, 5.2, m.Beschreibung, "", "L", false)
-		y = pdf.GetY() + 2.5
+		y = fliesstext(pdf, y, leftX+8, rightX-leftX-8, 5.2, "", 10, m.Beschreibung, 280, neueSeiteOben(pdf)) + 2.5
 		if len(m.FotoBytes) > 0 {
 			if cfg, _, err := image.DecodeConfig(bytes.NewReader(m.FotoBytes)); err == nil && cfg.Width > 0 {
 				bw := 70.0
@@ -484,9 +490,7 @@ func buildMaengelschreiben(s Settings, p Paechter, ms []Mangel, frist, stufe str
 		key = "maengelZweit"
 	}
 	text := s.Brieftexte.text(key, map[string]string{"Frist": germanDate(frist)})
-	pdf.MultiCell(rightX-leftX, 5.2, text, "", "L", false)
-	y = pdf.GetY() + 8
-	pdf.SetXY(leftX, y)
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 5.2, "", 10, text, 280, neueSeiteOben(pdf)) + 8
 	grussUnterschrift(pdf, s, y)
 	return pdfBytes(pdf)
 }
@@ -532,7 +536,7 @@ func (a *App) maengelschreibenPDF(r *http.Request) ([]byte, string, error) {
 		for _, m := range a.st.d.Maengel {
 			if m.ErledigtAm == "" && m.Gartennr == nr {
 				m.FotoBytes = a.st.fotoLaden(m)
-				ms = append(ms, m)
+				ms = append(ms, m.kopie())
 			}
 		}
 	}
@@ -565,9 +569,15 @@ func (a *App) maengelschreibenPDF(r *http.Request) ([]byte, string, error) {
 }
 
 // grussUnterschrift setzt Grußformel und Unterschrift (eigene Brieftexte) ab Höhe y.
+// Lange eigene Texte brechen um; reicht der Platz nicht, beginnt eine neue Seite.
 func grussUnterschrift(pdf *fpdf.Fpdf, s Settings, y float64) {
-	pdf.SetXY(leftX, y)
-	pdf.CellFormat(rightX-leftX, 6, s.Brieftexte.text("gruss", nil), "", 0, "L", false, 0, "")
-	pdf.SetXY(leftX, y+6)
-	pdf.CellFormat(rightX-leftX, 6, s.Brieftexte.text("unterschrift", nil), "", 0, "L", false, 0, "")
+	gruss, unterschrift := s.Brieftexte.text("gruss", nil), s.Brieftexte.text("unterschrift", nil)
+	pdf.SetFont("lib", "", 10)
+	zeilen := len(pdf.SplitText(gruss, rightX-leftX)) + len(pdf.SplitText(unterschrift, rightX-leftX))
+	if y+float64(zeilen)*6 > 280 { // nicht über den Seitenrand schreiben
+		pdf.AddPage()
+		y = 20
+	}
+	y = fliesstext(pdf, y, leftX, rightX-leftX, 6, "", 10, gruss, 280, neueSeiteOben(pdf))
+	fliesstext(pdf, y, leftX, rightX-leftX, 6, "", 10, unterschrift, 280, neueSeiteOben(pdf))
 }

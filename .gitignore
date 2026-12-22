@@ -5,8 +5,16 @@ kleingarten-manager-daten.json
 kleingarten-manager-daten.json.tmp
 Belege/
 Druck/
+Gartenakte/
+Lageplan/
+Lastschriften/
+Logo/
+Maengelfotos/
 Rechnungen/
 Sicherungen/
+Vereinsakte/
+Verschlüsselte Sicherungen/
+/testdaten/
 *.pdf
 *.xlsx
 *.csv

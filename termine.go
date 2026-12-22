@@ -87,6 +87,13 @@ func sortiereTermine(l []Termin) {
 
 const maxTermine = 2000
 
+// terminImPapierkorb: gelöschter Termin samt den Eintragungen seines Arbeitseinsatzes. Die Felder des Termins
+// (auch die ID) stehen oben, damit ältere Einträge und der Abgleich ihn weiterhin erkennen.
+type terminImPapierkorb struct {
+	Termin
+	Einsatz []EinsatzStunden `json:"einsatzstunden,omitempty"`
+}
+
 func (a *App) handleTerminCreate(w http.ResponseWriter, r *http.Request) {
 	var in Termin
 	if err := readJSON(w, r, &in); err != nil {
@@ -133,6 +140,7 @@ func (a *App) handleTerminUpdate(w http.ResponseWriter, r *http.Request) {
 		if a.st.d.Termine[i].ID == id {
 			in.ID = id
 			a.st.d.Termine[i] = in
+			a.st.sitzungDatumLocked(id, in.Datum)
 			sortiereTermine(a.st.d.Termine)
 			a.st.audit("Termin geändert: %s am %s", in.Titel, germanDate(in.Datum))
 			if err := a.st.saveLocked(); err != nil {
@@ -156,7 +164,15 @@ func (a *App) handleTerminDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	for i, t := range a.st.d.Termine {
 		if t.ID == id {
-			pk := a.st.papierkorbLegeLocked("termin", t.Titel+" am "+germanDate(t.Datum), "", t)
+			// mit den Eintragungen des Arbeitseinsatzes: die gebuchten Stunden bleiben bei den Pächtern, und nach dem
+			// Wiederherstellen muss der Einsatz sie kennen – sonst zählte ein erneutes Eintragen doppelt
+			var einsatz []EinsatzStunden
+			for _, e := range a.st.d.Einsatzstunden {
+				if e.TerminID == t.ID {
+					einsatz = append(einsatz, e)
+				}
+			}
+			pk := a.st.papierkorbLegeLocked("termin", t.Titel+" am "+germanDate(t.Datum), "", terminImPapierkorb{Termin: t, Einsatz: einsatz})
 			a.st.d.Termine = append(a.st.d.Termine[:i], a.st.d.Termine[i+1:]...)
 			a.st.d.einsatzTerminGeloescht(t.ID)
 			a.st.audit("Termin gelöscht: %s am %s", t.Titel, germanDate(t.Datum))
@@ -408,7 +424,7 @@ func buildJahresplan(s Settings, jahr int, ts []Termin) ([]byte, error) {
 	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
 	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), "", 0, "C", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 	return pdfBytes(pdf)
 }
 

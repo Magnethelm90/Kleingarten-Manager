@@ -60,7 +60,7 @@ func (a *App) handleWartungsaufgabeSpeichern(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	in.Titel, in.Ort = trim(in.Titel, 120), trim(in.Ort, 120)
-	if in.Titel == "" || len(in.Titel) > 120 || len(in.Ort) > 120 {
+	if in.Titel == "" { // trim kürzt auf 120 Zeichen; len() zählte Bytes und lehnte Umlaute ab
 		writeErr(w, bad("Bitte einen Namen für die Arbeit eingeben (höchstens 120 Zeichen)."))
 		return
 	}
@@ -71,7 +71,8 @@ func (a *App) handleWartungsaufgabeSpeichern(w http.ResponseWriter, r *http.Requ
 	if in.Faellig == "" {
 		in.Faellig = time.Now().Format("2006-01-02")
 	}
-	if !gueltigesDatum(in.Faellig, false) || !gueltigesDatum(in.Letzte, true) {
+	in.Letzte = "" // setzt nur »Erledigt«
+	if !gueltigesDatum(in.Faellig, false) {
 		writeErr(w, bad("Das Datum ist ungültig."))
 		return
 	}
@@ -80,6 +81,7 @@ func (a *App) handleWartungsaufgabeSpeichern(w http.ResponseWriter, r *http.Requ
 	if in.ID != "" {
 		for i := range a.st.d.Wartungsplan {
 			if a.st.d.Wartungsplan[i].ID == in.ID {
+				in.Letzte = a.st.d.Wartungsplan[i].Letzte
 				a.st.d.Wartungsplan[i] = in
 				a.st.audit("Pflegearbeit geändert: %s", in.Titel)
 				a.speichernUndAntworten(w, in)

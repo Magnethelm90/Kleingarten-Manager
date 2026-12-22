@@ -5,7 +5,6 @@ import (
 	"math"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -88,7 +87,9 @@ func pruefeGemeinnuetzigkeit(g Gemeinnuetzigkeit, heute time.Time) error {
 	if g.Bescheid == "feststellung" {
 		jahre = feststellungGueltig
 	}
-	if d.AddDate(jahre, 0, 0).Before(heute) {
+	// tagesgenau: am Jahrestag selbst liegt der Bescheid noch nicht »länger als« 5 bzw. 3 Jahre zurück; vom 29.02.
+	// aus endet die Frist am 28.02.
+	if monateDazu(d, 12*jahre).Format("2006-01-02") < heute.Format("2006-01-02") {
 		return bad(fmt.Sprintf("Der Bescheid vom %s ist älter als %d Jahre. Zuwendungsbestätigungen dürfen damit nicht mehr ausgestellt werden (§ 63 Abs. 5 AO) – bitte den neuen Bescheid eintragen", germanDate(g.BescheidDatum), jahre))
 	}
 	return nil
@@ -243,7 +244,13 @@ func (a *App) handleSpendeSpeichern(neu bool) http.HandlerFunc {
 				in.PaechterID = ""
 			}
 		}
-		if j := a.st.d.Jahre[yearKey(in.Jahr)]; j == nil || j.Abgeschlossen {
+		altIdx := -1
+		if !neu {
+			altIdx = a.st.spendeIndexLocked(r.PathValue("id"))
+		}
+		if altIdx >= 0 && (in.Jahr == 0 || in.Jahr == a.st.d.Spenden[altIdx].Jahr) {
+			in.Jahr = a.st.d.Spenden[altIdx].Jahr // bleibt im Kassenbericht, in dem sie steht – auch in einem abgeschlossenen Jahr
+		} else if j := a.st.d.Jahre[yearKey(in.Jahr)]; j == nil || j.Abgeschlossen {
 			in.Jahr = a.st.d.Settings.Jahr // Kasse: ins laufende Abrechnungsjahr
 		}
 		if neu {
@@ -255,7 +262,7 @@ func (a *App) handleSpendeSpeichern(neu bool) http.HandlerFunc {
 			a.st.d.Spenden = append(a.st.d.Spenden, in)
 			a.st.audit("Spende erfasst: %s am %s", fmtEUR(in.Betrag), germanDate(in.Datum))
 		} else {
-			i := a.st.spendeIndexLocked(r.PathValue("id"))
+			i := altIdx
 			if i < 0 {
 				writeErr(w, notFound("Spende nicht gefunden"))
 				return
@@ -441,13 +448,18 @@ func (d *Data) spenderEntfernen(id string) bool {
 	return changed
 }
 
-// spendenBereinigen entfernt nach Ablauf der Aufbewahrungsfrist den Personenbezug (Jahr der Zuwendung zählt).
+// fristVorbei: Aufbewahrungsfrist abgelaufen, Personenbezug aber noch da. Es zählt das Jahr der Zuwendung; ist die
+// Bestätigung später ausgestellt, läuft die Frist für ihr Doppel ab diesem Jahr.
+func (x Spende) fristVorbei(aktuell int) bool {
+	return !x.Bereinigt && fristAbgelaufen(max(jahrAusZeit(x.Datum), jahrAusZeit(x.BestaetigtAm)), aktuell)
+}
+
+// spendenBereinigen entfernt nach Ablauf der Aufbewahrungsfrist den Personenbezug.
 func (d *Data) spendenBereinigen(aktuell int) int {
 	n := 0
 	for i := range d.Spenden {
 		x := &d.Spenden[i]
-		y, _ := strconv.Atoi(jahrVon(x.Datum))
-		if x.Bereinigt || !fristAbgelaufen(y, aktuell) {
+		if !x.fristVorbei(aktuell) {
 			continue
 		}
 		x.Name, x.Strasse, x.PLZOrt, x.Notiz, x.PaechterID, x.Bereinigt = fristAbgelaufenText, "", "", "", "", true

@@ -117,7 +117,7 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 
 	// Rechnungen: überfällige Zahlungen, ausstehende Schlussrechnungen
 	heuteISO := heute.Format("2006-01-02")
-	ueberfaellig, summe, mahnFrist := 0, 0.0, 0
+	ueberfaellig, summe, mahnFrist, einziehen := 0, 0.0, 0, 0
 	hatRechnung := map[string]bool{}
 	for _, r := range s.d.Rechnungen {
 		if r.Status != statusGueltig {
@@ -130,15 +130,22 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 			if n := len(r.Mahnungen); n > 0 && r.Mahnungen[n-1].Frist >= heuteISO {
 				continue // gemahnt, die Frist läuft noch
 			}
+			if s.rechnungsEinzugLocked(r, heute) != nil {
+				einziehen++ // der Pächter soll nicht überweisen: einziehen statt mahnen
+				continue
+			}
 			ueberfaellig++
-			summe += openAmount(r)
+			summe += faelligerBetrag(r, heuteISO) // mit Ratenplan nur die überfälligen Raten
 			if len(r.Mahnungen) > 0 {
 				mahnFrist++
 			}
 		}
 	}
 	if ueberfaellig > 0 {
-		add("warn", mehrzahl(ueberfaellig, "Rechnung überfällig", "Rechnungen überfällig"), fmt.Sprintf("Zusammen %s offen. Kontoauszug einlesen oder Mahnung erzeugen.", fmtEUR(round2(summe)))+mahnFristText(mahnFrist), "tab:zahlungen", "Zahlungen")
+		add("warn", mehrzahl(ueberfaellig, "Rechnung überfällig", "Rechnungen überfällig"), fmt.Sprintf("Zusammen %s überfällig. Kontoauszug einlesen oder Mahnung erzeugen.", fmtEUR(round2(summe)))+mahnFristText(mahnFrist), "tab:zahlungen", "Zahlungen")
+	}
+	if einziehen > 0 {
+		add("warn", mehrzahl(einziehen, "Rechnung per Lastschrift einziehen", "Rechnungen per Lastschrift einziehen"), "Das Zahlungsziel ist vorbei, der Einzug steht noch aus. Lastschrift-Lauf für die Jahresrechnungen erstellen.", "admin:sepa", "Lastschrift")
 	}
 	schluss := 0
 	for _, p := range s.d.Paechter {
@@ -169,7 +176,7 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 			if g.Bescheid == "feststellung" {
 				jahre = feststellungGueltig
 			}
-			ende := d.AddDate(jahre, 0, 0)
+			ende := monateDazu(d, 12*jahre) // vom 29.02. aus endet die Frist am 28.02. (§ 188 Abs. 3 BGB)
 			switch n := tageBis(heute, ende.Format("2006-01-02")); {
 			case n < 0:
 				add("err", "Bescheid zur Gemeinnützigkeit abgelaufen", "Zuwendungsbestätigungen sind damit nicht mehr möglich. Neuen Bescheid beim Finanzamt anfordern und eintragen.", "admin:spenden", "Spenden")
@@ -180,7 +187,7 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 	}
 	offen := 0
 	for _, x := range s.d.Spenden {
-		if x.BestaetigtAm == "" && !x.Bereinigt && (tageBis(heute, x.Datum) < -60 || jahrVon(x.Datum) < fmt.Sprint(heute.Year())) {
+		if x.BestaetigtAm == "" && !x.Bereinigt && x.Name != geloeschtText && (tageBis(heute, x.Datum) < -60 || jahrVon(x.Datum) < fmt.Sprint(heute.Year())) {
 			offen++
 		}
 	}
@@ -219,18 +226,19 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 		add("warn", mehrzahl(verfallen, "Lastschriftmandat verfallen", "Lastschriftmandate verfallen"), "Nach 36 Monaten ohne Einzug gilt ein Mandat nicht mehr – neues Mandat unterschreiben lassen.", "admin:sepa", "Lastschrift")
 	}
 	if vorauszahlung {
-		tag := max(1, s.d.Sepa.Faelligkeitstag)
-		naechster := naechsterBankarbeitstag(time.Date(heute.Year(), heute.Month(), tag, 0, 0, 0, 0, time.UTC))
-		if tageBis(heute, naechster.Format("2006-01-02")) < 1 {
-			naechster = naechsterBankarbeitstag(time.Date(heute.Year(), heute.Month()+1, tag, 0, 0, 0, 0, time.UTC))
-		}
-		schon := false
-		for _, l := range s.d.Lastschriften {
-			schon = schon || (l.Art == "vorauszahlung" && strings.HasPrefix(l.Faellig, naechster.Format("2006-01")))
-		}
-		if n := tageBis(heute, naechster.Format("2006-01-02")); !schon && n <= 10 {
-			add("warn", fmt.Sprintf("Lastschrift für %s %d erstellen", monatsnamen[naechster.Month()-1], naechster.Year()),
-				fmt.Sprintf("Die Vorauszahlungen sind am %s fällig (%s) – Datei rechtzeitig ans Online-Banking geben.", naechster.Format("02.01.2006"), inTagen(n)), "admin:sepa", "Lastschrift")
+		// auch der Vormonat: Fällt der 28.02. auf ein Wochenende, wird erst am 02.03. eingezogen
+		for i := -1; i <= 1; i++ {
+			monat := time.Date(heute.Year(), heute.Month()+time.Month(i), 1, 0, 0, 0, 0, time.UTC)
+			faellig := naechsterBankarbeitstag(monat.AddDate(0, 0, max(1, s.d.Sepa.Faelligkeitstag)-1))
+			n := tageBis(heute, faellig.Format("2006-01-02"))
+			if n < 1 {
+				continue
+			}
+			if n <= 10 && !s.vorauszahlungEingezogenLocked(monat) {
+				add("warn", fmt.Sprintf("Lastschrift für %s %d erstellen", monatsnamen[monat.Month()-1], monat.Year()),
+					fmt.Sprintf("Die Vorauszahlungen sind am %s fällig (%s) – Datei rechtzeitig ans Online-Banking geben.", faellig.Format("02.01.2006"), inTagen(n)), "admin:sepa", "Lastschrift")
+			}
+			break
 		}
 	}
 

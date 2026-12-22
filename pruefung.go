@@ -114,7 +114,7 @@ func (s *Store) pruefungLocked(jahr int) (pruefAnsicht, bool) {
 	for _, sp := range s.d.Spenden {
 		if sp.Jahr == jahr {
 			spenden++
-			if sp.BestaetigtAm == "" {
+			if sp.BestaetigtAm == "" && !sp.Bereinigt && sp.Name != geloeschtText {
 				ohne++
 			}
 		}
@@ -139,10 +139,15 @@ func (s *Store) pruefungLocked(jahr int) (pruefAnsicht, bool) {
 				pu.Hinweis, pu.Warnung = fmt.Sprintf("Differenz von %s zum Kassenbestand (%s).", fmtEUR(*a.Differenz), fmtEUR(k.Kassenbestand)), true
 			}
 		case "belege":
-			if len(a.OhneBeleg) == 0 {
+			switch {
+			case a.Ausgaben == 0:
+				pu.Hinweis = "Keine Ausgaben erfasst."
+			case len(a.OhneBeleg) > 0:
+				pu.Hinweis, pu.Warnung = fmt.Sprintf("%d von %s ohne Beleg.", len(a.OhneBeleg), mehrzahl(a.Ausgaben, "Ausgabe", "Ausgaben")), true
+			case a.Ausgaben == 1:
+				pu.Hinweis = "Die einzige Ausgabe hat einen Beleg."
+			default:
 				pu.Hinweis = fmt.Sprintf("Alle %d Ausgaben haben einen Beleg.", a.Ausgaben)
-			} else {
-				pu.Hinweis, pu.Warnung = fmt.Sprintf("%d von %d Ausgaben ohne Beleg.", len(a.OhneBeleg), a.Ausgaben), true
 			}
 		case "stichprobe":
 			if len(a.Stichprobe) == 0 {
@@ -154,7 +159,7 @@ func (s *Store) pruefungLocked(jahr int) (pruefAnsicht, bool) {
 						ok++
 					}
 				}
-				pu.Hinweis = fmt.Sprintf("%d Ausgaben gezogen, %d davon abgehakt.", len(a.Stichprobe), ok)
+				pu.Hinweis = fmt.Sprintf("%s gezogen, %d davon abgehakt.", mehrzahl(len(a.Stichprobe), "Ausgabe", "Ausgaben"), ok)
 				pu.Warnung = ok < len(a.Stichprobe)
 			}
 		case "forderungen":
@@ -164,7 +169,7 @@ func (s *Store) pruefungLocked(jahr int) (pruefAnsicht, bool) {
 				pu.Hinweis = mehrzahl(a.Offen, "Rechnung", "Rechnungen") + " offen, zusammen " + fmtEUR(a.OffenSumme) + "."
 			}
 		case "beschluesse":
-			pu.Hinweis = fmt.Sprintf("%d Beschlüsse im Beschlussbuch", beschluesse)
+			pu.Hinweis = mehrzahl(beschluesse, "Beschluss", "Beschlüsse") + " im Beschlussbuch"
 			if plan {
 				pu.Hinweis += ", Haushaltsplan vorhanden."
 			} else {
@@ -203,7 +208,7 @@ func (a *App) handlePruefungSpeichern(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Pruefer, in.Feststellungen = trim(in.Pruefer, 200), trim(in.Feststellungen, 3000)
-	if !gueltigesDatum(in.Datum, true) || (in.Kontostand != nil && (math.IsNaN(*in.Kontostand) || math.IsInf(*in.Kontostand, 0))) || (in.Barkasse != nil && !validNum(*in.Barkasse)) {
+	if !gueltigesDatum(in.Datum, true) || (in.Kontostand != nil && !validNum(math.Abs(*in.Kontostand))) || (in.Barkasse != nil && !validNum(*in.Barkasse)) {
 		writeErr(w, bad("Bitte Datum und Beträge prüfen"))
 		return
 	}
@@ -230,6 +235,10 @@ func (a *App) handlePruefungSpeichern(w http.ResponseWriter, r *http.Request) {
 	if in.Kontostand != nil {
 		k := round2(*in.Kontostand)
 		in.Kontostand = &k
+	}
+	if in.Barkasse != nil {
+		b := round2(*in.Barkasse)
+		in.Barkasse = &b
 	}
 	a.st.d.Kassenpruefungen[yearKey(jahr)] = in
 	a.st.audit("Kassenprüfung %d gespeichert", jahr)
@@ -335,25 +344,22 @@ func (a *App) pruefberichtPDF(r *http.Request) ([]byte, string, error) {
 		if p.Punkte[pu.Key] {
 			mark = "erledigt"
 		}
+		if y+10 > 275 {
+			y = neueSeiteOben(pdf)()
+		}
 		pdf.SetFont("lib", "B", 9.5)
 		pdf.SetXY(leftX, y)
 		pdf.CellFormat(20, 5, mark, "", 0, "L", false, 0, "")
-		pdf.SetFont("lib", "", 9.5)
-		pdf.SetXY(leftX+20, y)
-		pdf.MultiCell(rightX-leftX-20, 5, pu.Text+" – "+pu.Hinweis, "", "L", false)
-		y = pdf.GetY() + 1
+		y = fliesstext(pdf, y, leftX+20, rightX-leftX-20, 5, "", 9.5, pu.Text+" – "+pu.Hinweis, 275, neueSeiteOben(pdf)) + 1
 	}
 	if len(x.Stichprobe) > 0 {
 		t := []string{}
 		for _, a := range x.Stichprobe {
 			t = append(t, fmt.Sprintf("%s %s (%s)", germanDate(a.Datum), a.Beschreibung, fmtEUR(a.Betrag)))
 		}
-		pdf.SetFont("lib", "", 8.5)
 		pdf.SetTextColor(90, 90, 90)
-		pdf.SetXY(leftX+20, y)
-		pdf.MultiCell(rightX-leftX-20, 4.3, "Stichprobe: "+strings.Join(t, "; "), "", "L", false)
+		y = fliesstext(pdf, y, leftX+20, rightX-leftX-20, 4.3, "", 8.5, "Stichprobe: "+strings.Join(t, "; "), 275, neueSeiteOben(pdf)) + 2
 		pdf.SetTextColor(0, 0, 0)
-		y = pdf.GetY() + 2
 	}
 	y += 2
 	if p.Feststellungen != "" {
@@ -372,6 +378,11 @@ func (a *App) pruefberichtPDF(r *http.Request) ([]byte, string, error) {
 		erg += " Die Kassenprüfer empfehlen der Mitgliederversammlung, den Vorstand für das Geschäftsjahr " + fmt.Sprint(jahr) + " zu entlasten."
 	}
 	y = mappeText(pdf, y, erg, 10)
+	if y+20 > 280 { // Unterschriften nicht über den Seitenrand oder die Fußzeile
+		mappeFuss(pdf, s, s.VereinName+" · "+titel)
+		pdf.AddPage()
+		y = 20
+	}
 	y = max(y+14, 240.0)
 	namen := pruefNamen(p.Pruefer)
 	if len(namen) == 0 {
@@ -383,7 +394,7 @@ func (a *App) pruefberichtPDF(r *http.Request) ([]byte, string, error) {
 		pdf.Line(x0, y, x0+breite-8, y)
 		pdf.SetFont("lib", "", 8.5)
 		pdf.SetXY(x0, y+1)
-		pdf.CellFormat(breite-8, 4.5, "Ort, Datum, Unterschrift – "+n, "", 0, "L", false, 0, "")
+		pdf.CellFormat(breite-8, 4.5, passendKlein(pdf, "Ort, Datum, Unterschrift – "+n, breite-8, 8.5, 6), "", 0, "L", false, 0, "")
 	}
 	mappeFuss(pdf, s, s.VereinName+" · "+titel)
 	out, err := pdfBytes(pdf)

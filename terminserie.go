@@ -33,7 +33,7 @@ func nteWochentag(jahr int, monat time.Month, wd time.Weekday, n int) time.Time 
 // serienDaten berechnet die Termindaten ab start (einschließlich) bis bis (einschließlich).
 func serienDaten(start, bis time.Time, rhythmus string) []time.Time {
 	var out []time.Time
-	grenze := start.AddDate(serieMaxJahre, 0, 0)
+	grenze := monateDazu(start, 12*serieMaxJahre)
 	if bis.After(grenze) {
 		bis = grenze
 	}

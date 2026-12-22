@@ -1,40 +1,44 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 12.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht) · Branch `claude/github-improvements-pi59o5`
+Stand: 22.12.2026 · Version 1.6.3 (noch kein Release; veröffentlicht ist `v1.6.2`) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Online-Demo im Browser (GitHub Pages): fertig auf dem Branch, lokal getestet; Veröffentlichung braucht PR nach `main` und Pages-Quelle »GitHub Actions«.
+- Vier vom Nutzer freigegebene Änderungen und Version 1.6.3. Abgeschlossen.
+- Davor: zweite vollständige Prüfung: Oberfläche (`web/`), alle Go-Dateien, Online-Demo, Skripte, Workflows, Dokumentation und Anleitungstexte. Abgeschlossen (Commits ab `7d0431b`).
 
 ## Zuletzt erledigt
-- Online-Demo: das echte Programm als WebAssembly mit Beispieldaten im Browser (`start_wasm.go`, `start_desktop.go`, `demo/demo-fs.js`, `demo/sw.js`, `demo/demo-start.js`, `scripts/demo-bauen.sh`, `.github/workflows/pages.yml`, CI baut die Demo mit). `main.go`: `main()` → `desktopMain()`; `api.go`: `programmBeenden`. Projektseite und README verlinken die Demo.
-  - Getestet unter `/Kleingarten-Manager/demo/` mit Chromium: 50 Seiten bei 1366 px und 390 px ohne Auffälligkeit, Rechnungen ausstellen, PDF-Vorschau über den Service Worker, Excel-Download, Zahlung buchen, Neuladen setzt zurück, »Beenden« ausgeblendet. Firefox und Safari nicht getestet (nur Chromium vorhanden).
-- Release `v1.6.2` veröffentlicht (PR #17, Go 1.26.12 wegen fünf Sicherheitslücken), `.exe` und Mac-Zip angehängt.
-- Fehlersuche im gesamten Code (12.12.2026), gefundene und behobene Fehler:
-  - Absturz beim Wiederherstellen eines Beschlusses ohne Datum (`beschlussNummerLocked`, `verwaltung.go`), gefunden vom Zufallstest (Seed 108).
-  - Abgleich übernahm Termine, Beschlüsse, Mängel und Spenden ungeprüft (Quelle des Absturzes), Mängel auch zu gelöschten Personen. Jetzt `cleanXxx` wie bei der Eingabe; `cleanBeschluss` neu (`abgleich.go`, `verwaltung.go`).
-  - Kalenderexport und Einsatzstunden mit kaputten Terminen aus älteren Daten abgesichert (`termine.go`, `einsatz.go`).
-  - Barkasse nahm Buchungen aus anderen Jahren an; Ausgaben- und Barkassen-Dialog schlugen immer das heutige Datum vor, auch für ein früheres Jahr. Jetzt `datumImJahr`, Rückfrage bei Ausgaben, Prüfung im Server (`barkasse.go`, `web/zahlungen.js`, `web/admin.js`).
-  - Pachtobergrenze: Division durch 0 bei winziger ortsüblicher Pacht, die Seite blieb leer (`pachtgrenze.go`). `writeJSON` meldet nicht darstellbare Antworten jetzt als Fehler (`api.go`).
-  - Kündigungsregel nahm den 29.02. als jährlichen Stichtag an (`kuendigung.go`).
-  - Zahlen in Berichts-PDFs zeigten »-0« und keinen Tausenderpunkt (`berichte_pdf.go`, `ehrenamt.go`).
-- Zweite Runde (12.12.2026):
-  - Scheitert das Speichern, blieb die Änderung im Speicher sichtbar (z. B. Pächter umbenannt, obwohl nichts in der Datei stand). Jetzt kehrt `saveLocked` zum zuletzt gespeicherten Stand zurück (`store.go`).
-  - Rücknahme einer Gutschrift ließ einen nicht mehr passenden Ratenplan stehen (`gutschrift.go`); Hinweis in der Oberfläche (`web/zahlungen.js`).
-  - Kalenderdatei, Excel »Zahlungen« und Beitragsübersicht zeigten trotz Ratenplan das allgemeine Zahlungsziel (`rechnungen.go`, `beitragskonto.go`).
-  - Ablauftest über einen Jahreswechsel: alle Leserouten für altes und neues Jahr und leeren Bestand; Browser: 100 Seitenaufrufe (beide Jahre, beide Breiten) ohne Befund.
-- Ohne Befund: nilness, errcheck, gosec (nur gewollte Cookie- und Pfad-Hinweise), alle Divisionen, Sperren beim Datenzugriff, Server-Felder bei Änderungen, Pächter-Import, SEPA-Datei, Datenschutz-Löschung, Zahlenfelder im Frontend.
-- Go-Dateien: neu `fehlersuche_test.go`; geändert `abgleich.go`, `api.go`, `barkasse.go`, `beitragskonto.go`, `berichte_pdf.go`, `ehrenamt.go`, `einsatz.go`, `gutschrift.go`, `kuendigung.go`, `pachtgrenze.go`, `rechnungen.go`, `store.go`, `termine.go`, `verwaltung.go`.
-- Geprüft: `go vet`, `staticcheck`, `go test ./...`, `go test -race ./...`, Zufallstest mit 13 Seeds (je 120 Durchläufe), ESLint; Browser: Ausgaben- und Barkassen-Dialog bei 1366 px und 390 px.
-- Davor: v1.6.1 veröffentlicht (PR #16, Squash `b9a9cc1`): Prüfspur der Kasse, Korrekturen bei Gutschriften und Zahlungen, Sicherheitsdurchsicht. Einzelheiten im `git log` und in `FEATURES.md`.
+- Entscheidungen des Nutzers umgesetzt (Tests in `einzug_test.go`, Bedienfall in `scripts/bedienung-pruefen.cjs`):
+  - Versammlungspaket: Bericht über das Jahr vor der Versammlung (`berichtsjahrLocked` in `versammlungspaket.go`).
+  - Mahnung bei Ratenplan: nur überfällige Raten (`faelligerBetrag` in `ratenplan.go`, `buildMahnung` in `pdf.go`), auch in Cockpit und Zahlungen.
+  - Mahnung und Gutschrift an die aktuelle Anschrift (`mitAktuellerAnschriftLocked` in `einzug.go`).
+  - Lastschrift: Rechnung, Gutschrift und E-Mail kündigen den Einzug an (`Einzug` in `einzug.go`, beim Ausstellen festgeschrieben); Lauf nicht vor dem angekündigten Tag; Cockpit »einziehen« statt »mahnen«.
+- Neue Prüfhelfer:
+  - `scripts/bedienung-pruefen.cjs`: bedient die Oberfläche im Browser (tippen, speichern, Doppelklick, gescheiterter Upload, Jahr- und Größenwechsel).
+  - `zweite_pruefung_test.go`, `jahr_vergleich_test.go`, `sicherung_fremd_test.go`, `zahlen_test.go`: Regressionstests, gegen den alten Stand `eb4f247` gegengeprüft.
+  - `pdf_rand_test.go`: zusätzlich 120 Zeichen Vereinsname, 20-stellige Gartennummer, Lageplan mit Bild, Objekten und Quellenvermerk.
+- Behoben (Auswahl; vollständig unter NEUERUNGEN 1.6.3 in `web/start.js`):
+  - Oberfläche: Zählerstände bei Gärten ohne Strom, Kassenbestand nach Buchungen, doppeltes Anlegen, große Anzeige, Tausenderpunkt, laufendes Jahr in Einstellungen und Pächterwechsel.
+  - Geld: Guthaben und Teilzahlungen in Jahresabrechnung und Statistik, Neu-Ausstellen bezahlter Rechnungen, Lastschrift (Ratenplan, Monat, Rückgabe), Kontoauszug (gleiche Zahlungen, Soll/Haben), Vorauszahlung ab Übergabemonat, Haushalts-Ist.
+  - Daten: Import (leere Zellen, Titelzeile, Warnungen), Abgleich, Papierkorb-Aufräumen beim Start, Einsatzstunden Ausgeschiedener, Beispieldaten nur in leere Bestände.
+  - PDFs und Bilder: lange Vereinsnamen, Lageplan-Beschriftungen, durchsichtige PNG, gespiegelte Fotos.
+  - Online-Demo: hartes Neuladen hing, Ladeanzeige stimmte bei gepackter Auslieferung nicht, zweiter Tab zeigte Daten des anderen (`demo/sw.js`, `demo/demo-start.js`).
+  - Release: Mac-App verlangt jetzt macOS 12 (Mindestversion von Go 1.26); PDF-Prüfung wortgenau auch im Release-Lauf.
+  - `.gitignore`: weitere Ordner mit Vereinsdaten. Anleitung, README, ENTWICKLUNG an echte Knopfnamen und Abläufe angepasst.
+- Go-Dateien:
+  - Neu: `einzug.go`, `einzug_test.go`, `jahr_vergleich_test.go`, `sicherung_fremd_test.go`, `zahlen_test.go`, `zweite_pruefung_test.go`.
+  - Geändert: `abgleich.go`, `ablesebogen.go`, `ablesung_handy_seite.go`, `abschluss.go`, `aemter.go`, `aufgaben.go`, `aushang.go`, `auswertung.go`, `befragung.go`, `beitragskonto.go`, `datenschutz.go`, `demo.go`, `druck.go`, `ehrenamt.go`, `eichung.go`, `einsatz.go`, `email.go`, `erinnerung.go`, `freiervorschlag.go`, `gartenakte.go`, `gutschrift.go`, `gutschrift_test.go`, `importexport.go`, `inventar.go`, `jahresabrechnung.go`, `jahresbericht.go`, `jahresmeldung.go`, `kassenvorlagen.go`, `kontoauszug.go`, `kontolernen.go`, `lagekarte.go`, `lageplan.go`, `maengel.go`, `maengel_foto.go`, `maengel_liste.go`, `main.go`, `mitgliederliste.go`, `pachtvertrag.go`, `papierkorb.go`, `pdf.go`, `pdf_rand_test.go`, `pruefung.go`, `rechnungen.go`, `saisonliste.go`, `satzungsfristen.go`, `schwund.go`, `sepa.go`, `sepa_pdf.go`, `sitzung.go`, `spenden.go`, `statistik.go`, `store.go`, `suche.go`, `termine.go`, `vereinsakte.go`, `vereinsmappe.go`, `versammlung.go`, `verwaltung.go`, `vorauszahlung.go`, `wahl.go`, `warteliste_brief.go`, `wartungsplan.go`, `wechsel.go`, `xlsx.go`, `zaehlerzettel.go`.
+- Zuletzt geprüft und grün: `gofmt`, `go vet` (auch wasm), 379 Tests, Race-Test, staticcheck, deadcode (nur `externalURLAllowed`), govulncheck, ESLint, Zufallstest Seeds 31–33, beide Browser-Skripte, Demo-Bau mit Browser-Test.
 
 ## Offene Bugs / Fehlgeschlagene Tests
 - Keine Compiler-Fehler, keine fehlschlagenden Tests.
-- Bewusst belassen: Einige GET-Downloads (Handy-Datei, Versammlungspaket, Spendenpaket, Auskunft) schreiben einen Protokolleintrag. Das ist gewollt: Datenausgaben sollen nachvollziehbar sein.
-- Die Cockpit-Warnung »Wasserschwund« öffnet die eingeklappte Karte `kb-schwund` nicht selbst.
-- Der Lageplan ist am Handy breiter als der Bildschirm (gewollt). Der Klick-Zufallstest öffnet das Handy-Menü nicht.
-- Scheitert das Speichern nach dem Schreiben einer Datei (Beleg, Foto, Rechnungs-PDF), bleibt die Datei als Waise im Datenordner liegen (harmlos).
-- Tags pushen und Releases bearbeiten ist aus der Sitzung gesperrt (403); Releases und ihren Text legt der Nutzer an.
+- HawkScan nicht gelaufen: `hawk` ist nicht installiert, kein Docker-Dienst, kein `HAWK_API_KEY`.
+- Unverändert:
+  - `pdf_woerter_test.go` läuft nur mit `pdftotext`; einzelne Zeichen sind von der Überdeckungsprüfung ausgenommen.
+  - Der Lageplan ist am Handy breiter als der Bildschirm (gewollt).
+  - Nach gescheitertem Speichern kann eine neu geschriebene Datei als Waise liegen bleiben.
+  - Der macOS-Bau läuft nur bei Pull Requests und Releases; er ließ sich hier nicht prüfen.
+  - Tags und Releases kann die Sitzung nicht anlegen (403).
 
 ## Nächster Schritt
-- Nutzer: unter Settings → Pages die Quelle auf »GitHub Actions« stellen; dann PR nach `main` (Demo + Workflow), danach baut `pages.yml` Projektseite und Demo.
-- Optional: Das Cockpit-Ziel »Schwund« soll `kb-schwund` öffnen (`zielOeffnen()`).
+- Der Nutzer legt auf GitHub den Release `v1.6.3` an (vorher auf Wunsch nach `main` übernehmen).
+- Danach: Bau der Mac-App im Release-Lauf ansehen.

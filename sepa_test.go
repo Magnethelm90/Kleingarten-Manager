@@ -154,6 +154,14 @@ func TestSepaLastschrift(t *testing.T) {
 
 	// Jahresrechnung: nur für Mandate mit Rechnungen, danach bezahlt, nicht doppelt
 	do(h, "POST", "/api/invoices/issue", issueReq{})
+	// nicht vor dem Tag, der auf der Rechnung angekündigt ist
+	if vf := decode[laufVorschau](t, do(h, "GET", "/api/admin/sepa/vorschau?art=rechnungen&faellig="+faellig, nil)); len(vf.Posten) != 0 || len(vf.Hinweise) != 1 {
+		t.Errorf("Einzug vor dem angekündigten Tag: %+v", vf)
+	}
+	faellig = decode[sepaAnsicht](t, do(h, "GET", "/api/admin/sepa", nil)).RechnungenAm
+	if faellig == "" {
+		t.Fatal("kein angekündigter Einzugstag")
+	}
 	vr := decode[laufVorschau](t, do(h, "GET", "/api/admin/sepa/vorschau?art=rechnungen&faellig="+faellig, nil))
 	if len(vr.Posten) != 1 || vr.Posten[0].PaechterID != p1.ID {
 		t.Fatalf("Rechnungs-Vorschau: %+v", vr)
@@ -211,5 +219,27 @@ func TestMandatVerfall(t *testing.T) {
 	}
 	if (Mandat{Unterschrieben: "2020-01-01", ZuletztGenutzt: "2025-12-01"}).verfallen(heute) {
 		t.Error("zuletzt 2025 genutzt darf nicht verfallen sein")
+	}
+}
+
+// Lastschriften werden an TARGET2-Feiertagen nicht ausgeführt; früher wurden nur Wochenenden übersprungen.
+func TestBankarbeitstagMitFeiertagen(t *testing.T) {
+	for jahr, ostern := range map[int]string{2024: "2024-03-31", 2025: "2025-04-20", 2026: "2026-04-05", 2027: "2027-03-28", 2038: "2038-04-25", 2285: "2285-03-22"} {
+		if got := ostersonntag(jahr).Format("2006-01-02"); got != ostern {
+			t.Errorf("Ostern %d: %s statt %s", jahr, got, ostern)
+		}
+	}
+	tag := func(s string) time.Time { d, _ := parseDate(s); return d }
+	for _, f := range [][2]string{
+		{"2026-04-03", "2026-04-07"}, // Karfreitag → nach Ostermontag
+		{"2026-05-01", "2026-05-04"}, // 1. Mai (Freitag) → Montag
+		{"2026-12-25", "2026-12-28"}, // Weihnachten (Freitag) → Montag
+		{"2027-01-01", "2027-01-04"}, // Neujahr (Freitag) → Montag
+		{"2026-12-24", "2026-12-24"}, // Heiligabend ist Bankarbeitstag
+		{"2026-06-06", "2026-06-08"}, // Samstag → Montag
+	} {
+		if got := naechsterBankarbeitstag(tag(f[0])).Format("2006-01-02"); got != f[1] {
+			t.Errorf("%s: %s statt %s", f[0], got, f[1])
+		}
 	}
 }

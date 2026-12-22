@@ -117,6 +117,13 @@
   // Druckfläche: eine bereinigte Kopie der Tabelle (ohne Knöpfe und Spalten ohne Überschrift), alles andere ist beim Druck aus.
   function tabelleDrucken(tab) {
     const kopie = tab.cloneNode(true);
+    // Haken und Eingaben aus beschrifteten Spalten (z. B. »Geprüft«) als Zeichen und Text mitdrucken;
+    // cloneNode übernimmt weder den gesetzten Haken noch getippte Werte.
+    const felder = tab.querySelectorAll('tbody input');
+    kopie.querySelectorAll('tbody input').forEach((x, i) => {
+      const f = felder[i];
+      x.replaceWith(f.type === 'checkbox' ? (f.checked ? '✓' : '') : f.type === 'hidden' ? '' : f.value);
+    });
     kopie.querySelectorAll('.sort-reset, .tab-druck').forEach((x) => x.remove());
     const leer = [];
     [...(kopie.tHead ? kopie.tHead.rows[0].cells : [])].forEach((th, i) => { if (!th.textContent.trim()) leer.push(i); });

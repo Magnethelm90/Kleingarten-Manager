@@ -127,6 +127,9 @@ func (a *App) handleWahl(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, bad("Bitte die Zahlen prüfen"))
 		return
 	}
+	if len(in.Kandidaten) > 1 {
+		in.Nein = 0 // Nein-Stimmen gibt es nur bei einem Kandidaten (das Feld ist dann ausgeblendet)
+	}
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
 	name, ja, ok, hinweis := wahlAuswerten(in)
@@ -154,7 +157,7 @@ func (a *App) handleWahl(w http.ResponseWriter, r *http.Request) {
 		bis := ""
 		if in.Amtszeit > 0 {
 			if d, err := parseDate(in.Datum); err == nil {
-				bis = d.AddDate(in.Amtszeit, 0, 0).Format("2006-01-02")
+				bis = monateDazu(d, 12*in.Amtszeit).Format("2006-01-02") // gewählt am 29.02.: bis zum 28.02.
 			}
 		}
 		neu := Amt{Amt: in.Amt, Name: name, Seit: in.Datum, Bis: bis}
@@ -211,40 +214,48 @@ func (a *App) wahlzettelPDF(r *http.Request) ([]byte, string, error) {
 	s := a.st.d.Settings
 	a.st.mu.Unlock()
 	pdf := neuesPDF(s, "Stimmzettel "+amt, false)
-	ew, eh := 190.0, 66.0
+	type zeile struct{ name, zusatz string }
+	var zeilen []zeile
+	for _, k := range kand {
+		zeilen = append(zeilen, zeile{name: k})
+	}
+	if len(kand) == 1 {
+		zeilen = []zeile{{kand[0], " – Ja"}, {kand[0], " – Nein"}}
+	}
+	zeilen = append(zeilen, zeile{name: "Enthaltung"})
+	// Jede Zeile braucht 6,5 mm, sonst überlappen die Kästchen: bei vielen
+	// Kandidaten wird der Zettel höher und es passen weniger auf eine Seite.
+	ew, eh := 190.0, max(66.0, 23+float64(len(zeilen))*6.5)
+	proSeite := max(1, int(281/(eh+4)))
 	for n := 0; n < anzahl; n++ {
-		if n%4 == 0 {
+		if n%proSeite == 0 {
 			pdf.AddPage()
 		}
-		y0 := 10 + float64(n%4)*(eh+4)
+		y0 := 10 + float64(n%proSeite)*(eh+4)
 		pdf.SetDrawColor(150, 150, 150)
 		pdf.SetDashPattern([]float64{2, 2}, 0)
 		pdf.Rect(10, y0, ew, eh, "D")
 		pdf.SetDashPattern([]float64{}, 0)
-		pdf.SetFont("lib", "B", 12)
 		pdf.SetTextColor(0, 0, 0)
 		pdf.SetXY(14, y0+3)
-		pdf.CellFormat(ew-8, 6, "Stimmzettel – Wahl: "+amt, "", 0, "L", false, 0, "")
+		pdf.CellFormat(ew-8, 6, passendKleinStil(pdf, "B", "Stimmzettel – Wahl: "+amt, ew-10, 12, 8), "", 0, "L", false, 0, "")
 		pdf.SetFont("lib", "", 9)
 		pdf.SetTextColor(90, 90, 90)
 		pdf.SetXY(14, y0+9.5)
 		hinweis := "Bitte höchstens ein Feld ankreuzen. Mehrere Kreuze machen den Stimmzettel ungültig."
 		pdf.CellFormat(ew-8, 5, hinweis, "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
-		zeilen := append(append([]string{}, kand...), "Enthaltung")
-		if len(kand) == 1 {
-			zeilen = []string{kand[0] + " – Ja", kand[0] + " – Nein", "Enthaltung"}
-		}
-		sz := min(6.5, (eh-20)/float64(len(zeilen)))
 		for i, z := range zeilen {
-			y := y0 + 17 + float64(i)*sz
+			y := y0 + 17 + float64(i)*6.5
 			pdf.SetDrawColor(0, 0, 0)
 			pdf.Rect(16, y, 4.2, 4.2, "D")
 			pdf.SetFont("lib", "", 11)
 			pdf.SetXY(24, y-0.7)
-			pdf.CellFormat(ew-24, 5.6, z, "", 0, "L", false, 0, "")
+			// ein langer Name wird kleiner, »– Ja« und »– Nein« bleiben immer stehen
+			name := passendKlein(pdf, z.name, ew-24-pdf.GetStringWidth(z.zusatz), 11, 7)
+			pdf.CellFormat(ew-22, 5.6, name+z.zusatz, "", 0, "L", false, 0, "")
 		}
-		if n%4 == 3 || n == anzahl-1 {
+		if n%proSeite == proSeite-1 || n == anzahl-1 {
 			mappeFuss(pdf, s, s.VereinName+" · Stimmzettel "+amt+" · "+time.Now().Format("02.01.2006"))
 		}
 	}

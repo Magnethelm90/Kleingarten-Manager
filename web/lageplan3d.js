@@ -318,8 +318,9 @@ export function erstelle(container, daten, opt) {
     const g = p.gruppe.userData.garten;
     tip.textContent = `Garten ${g.nr}${g.name ? ' – ' + g.name : ''} · ${g.text}`;
     const r = container.getBoundingClientRect();
-    tip.style.left = (ev.clientX - r.left + 14) + 'px';
-    tip.style.top = (ev.clientY - r.top + 14) + 'px';
+    const z = r.width / (container.offsetWidth || r.width) || 1; // Anzeigegröße (A+/A−)
+    tip.style.left = ((ev.clientX - r.left) / z + 14) + 'px';
+    tip.style.top = ((ev.clientY - r.top) / z + 14) + 'px';
     tip.style.opacity = '1';
   }
   controls.addEventListener('change', () => weiter());

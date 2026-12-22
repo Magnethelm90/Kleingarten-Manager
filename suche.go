@@ -61,6 +61,7 @@ func (s *Store) sucheLocked(q string) []sucheTreffer {
 		}
 		return true
 	}
+	// Treffer in ausgeschalteten Bereichen führten auf eine Seite, die es im Menü nicht gibt
 	add := func(t sucheTreffer) bool {
 		out = append(out, t)
 		return len(out) >= sucheMax
@@ -96,26 +97,30 @@ func (s *Store) sucheLocked(q string) []sucheTreffer {
 		}
 	}
 	for _, w := range s.d.Warteliste {
-		if passt(w.Name, w.Strasse, w.PLZOrt, w.Email) && add(sucheTreffer{Art: "Warteliste", Titel: w.Name, Text: "seit " + germanDate(w.Seit), Ziel: "admin:warteliste"}) {
+		if s.modulAn("warteliste") && passt(w.Name, w.Strasse, w.PLZOrt, w.Email) && add(sucheTreffer{Art: "Warteliste", Titel: w.Name, Text: "seit " + germanDate(w.Seit), Ziel: "admin:warteliste"}) {
 			return out
 		}
 	}
 	for _, sp := range s.d.Spenden {
-		if passt(sp.Name, sp.Strasse, sp.PLZOrt) && add(sucheTreffer{Art: "Spende", Titel: sp.Name, Text: germanDate(sp.Datum) + " · " + fmtEUR(sp.Betrag), Ziel: "admin:spenden"}) {
+		if s.modulAn("spenden") && passt(sp.Name, sp.Strasse, sp.PLZOrt) && add(sucheTreffer{Art: "Spende", Titel: sp.Name, Text: germanDate(sp.Datum) + " · " + fmtEUR(sp.Betrag), Ziel: "admin:spenden"}) {
 			return out
 		}
 	}
 	for _, r := range s.d.Rundschreiben {
-		if passt(r.Betreff, r.Text) && add(sucheTreffer{Art: "Rundschreiben", Titel: r.Betreff, Text: germanDate(r.Datum), Ziel: "admin:rundschreiben"}) {
+		if s.modulAn("rundschreiben") && passt(r.Betreff, r.Text) && add(sucheTreffer{Art: "Rundschreiben", Titel: r.Betreff, Text: germanDate(r.Datum), Ziel: "admin:rundschreiben"}) {
 			return out
 		}
 	}
 	for _, g := range s.d.Geraete {
-		if passt(g.Name, g.Inventarnr, g.Standort) && add(sucheTreffer{Art: "Gerät", Titel: g.Name, Text: g.Standort, Ziel: "admin:inventar:geraete"}) {
+		if s.modulAn("inventar") && passt(g.Name, g.Inventarnr, g.Standort) && add(sucheTreffer{Art: "Gerät", Titel: g.Name, Text: g.Standort, Ziel: "admin:inventar:geraete"}) {
 			return out
 		}
 	}
-	for _, j := range s.d.Jahre {
+	for _, jahr := range s.years() { // neueste zuerst; die Karte selbst hätte jedes Mal eine andere Reihenfolge
+		j := s.d.Jahre[yearKey(jahr)]
+		if j == nil {
+			continue
+		}
 		for _, a := range j.Ausgaben {
 			if passt(a.Beschreibung, a.Kategorie) && add(sucheTreffer{Art: "Ausgabe", Titel: a.Beschreibung, Text: germanDate(a.Datum) + " · " + fmtEUR(a.Betrag), Ziel: "admin:kassenbericht"}) {
 				return out

@@ -11,8 +11,8 @@ Wer das Programm nur nutzt, braucht nichts davon – die fertigen Dateien gibt e
 - **Oberfläche** in `web/` (HTML, CSS, JavaScript ohne Framework), wird ins Programm eingebettet und in einem eigenen
   Fenster angezeigt (Windows: WebView2, macOS: WebKit, Paket `webview/webview_go`).
 - Der eingebaute Webserver lauscht nur auf `127.0.0.1`.
-- Die Illustrationen in `web/bilder/` (Garten, Laube, Gießkanne, Beet, Baum, Sonnenblumen) sind mit Blender
-  gerendert; das Skript dazu liegt in `docs/blender/szene.py`.
+- Die Strichzeichnungen in `web/bilder/` (Garten, Laube, Baum, Zähler, Rechnung, Liste) sind SVG-Dateien; Kopien für
+  README und Projektseite liegen in `docs/bilder/`.
 - Der 3D-Lageplan (`web/lageplan3d.js`) nutzt three.js 0.170 (MIT-Lizenz), das unverändert unter
   `web/vendor/three/` liegt; nur der Import in `OrbitControls.js` zeigt auf die lokale Datei. Es wird nichts aus
   dem Internet geladen.
@@ -38,7 +38,7 @@ Konsolenfenster mit den Log-Ausgaben offen.
 **macOS** (der mitgelieferte `clang` baut Apple Silicon und Intel):
 
 ```
-VERSION=1.6.2
+VERSION=1.6.3
 CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.appVersion=$VERSION" -o Kleingarten-Manager-arm64 .
 CGO_ENABLED=1 GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -ldflags "-s -w -X main.appVersion=$VERSION" -o Kleingarten-Manager-amd64 .
 ```
@@ -51,15 +51,31 @@ die passende aus. Wie das Bündel genau aussieht, steht in `.github/workflows/re
 
 ## Prüfungen
 
-Bei jedem Push auf `main` und bei jedem Pull Request prüft GitHub Actions:
+Bei jedem Push (alle Branches) und bei jedem Pull Request prüft GitHub Actions:
 
 - Formatierung (`gofmt`), `go vet` und alle Tests (`go test ./...`)
 - bekannte Sicherheitslücken in Go und den verwendeten Paketen mit
   [govulncheck](https://go.dev/doc/security/vuln/), dem Prüfprogramm des Go-Teams
-- den Bau des Windows- und des macOS-Programms; die Dateien liegen beim jeweiligen Lauf unter »Artifacts«
+- den Bau der Online-Demo und des Windows-Programms (die `.exe` liegt beim jeweiligen Lauf unter »Artifacts«); das
+  macOS-Programm wird nur bei Pull Requests und beim Start von Hand gebaut
 
 Lokal reicht meist `go vet ./... && go test ./...`. Für die Eingabeprüfung gibt es zusätzlich Fuzz-Tests, z. B.
 `go test -run '^$' -fuzz FuzzTerminKalenderUndAushang -fuzztime 30s`.
+
+Weitere Prüfhelfer:
+
+- `fallen_test.go` liest den eigenen Quelltext und läuft bei jedem `go test` mit. Er meldet Zugriffe auf die
+  Vereinsdaten ohne Datensperre (HTTP-Handler und Goroutinen), Verklemmungen (Sperre doppelt genommen), Warten oder
+  Passwort-Hashing unter der Sperre, Monats- und Jahresrechnung ohne `monateDazu`, ausgeschnittene Textfelder ohne
+  Längenprüfung, PDF-Ausgabe ohne `pdfBytes` und Download-Köpfe ohne `dateiKopf`.
+- Zufallstest aller Routen mit Extremwerten (1e300, größte Ganzzahl …):
+  `KM_FUZZ=1 KM_FUZZ_N=60 KM_FUZZ_SEED=1 go test -run TestApiZufall` (aus dem Projektordner).
+- Oberfläche im Browser (Playwright mit Chromium): `node scripts/oberflaeche-pruefen.cjs` öffnet alle Seiten,
+  Reiter und Filter mit Beispieldaten bei 1366 px und 390 px und meldet »null«/»NaN« im Text, JavaScript- und
+  Serverfehler sowie zu breite Seiten; `--leer` prüft einen leeren Verein, `--bild ORDNER` speichert Bildschirmfotos.
+- Bedienung im Browser: `node scripts/bedienung-pruefen.cjs [Teil des Namens]` tippt, speichert, klickt doppelt, lässt
+  Hochladen scheitern, wechselt Jahr und Anzeigegröße und prüft, was danach gespeichert und angezeigt ist (~40 s).
+  `KM_PROGRAMM=<Datei>` prüft ein fertig gebautes, z. B. älteres Programm. Jeder neue Fall muss mit dem alten Stand scheitern.
 
 ## Online-Demo
 
@@ -85,8 +101,8 @@ Lokal ausprobieren: `scripts/demo-bauen.sh _site/demo`, dann `cd _site && python
 Versionsnummern werden fortlaufend vergeben (1.5, 1.5.1, 1.6, 1.6.1, …); die Update-Prüfung vergleicht sie Stelle für Stelle.
 
 ```
-git tag v1.6.2
-git push origin v1.6.2
+git tag v1.6.3
+git push origin v1.6.3
 ```
 
 Alternativ auf der GitHub-Seite unter »Releases« einen neuen Release mit neuem Tag anlegen. In beiden Fällen
@@ -114,4 +130,4 @@ Versionsnummer unten an und findet neue Versionen über »Nach Updates suchen«.
   ist »Nach Updates suchen«, und die nur auf Knopfdruck.
 - Die Datendatei enthält personenbezogene Daten und gehört nicht in ein Repository (`.gitignore` schließt sie aus).
 
-Sicherheitslücken bitte nicht öffentlich als Issue melden, sondern direkt an den Autor.
+Sicherheitslücken bitte nicht öffentlich als Issue melden, sondern vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben.

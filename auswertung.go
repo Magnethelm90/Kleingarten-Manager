@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -199,6 +201,7 @@ func cleanAusgabe(in Ausgabe) (Ausgabe, error) {
 	if _, err := parseDate(in.Datum); err != nil {
 		return in, bad("Bitte ein gültiges Datum angeben")
 	}
+	in.Betrag = round2(in.Betrag)
 	if !validNum(in.Betrag) || in.Betrag <= 0 {
 		return in, bad("Der Betrag muss eine Zahl größer 0 sein")
 	}
@@ -512,19 +515,22 @@ func (a *App) handleBelegDelete(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, notFound("Dieser Beleg existiert nicht"))
 				return
 			}
-			a.st.entferneBeleg(j.Ausgaben[i].Belege[idxParam])
-			j.Ausgaben[i].Belege = append(j.Ausgaben[i].Belege[:idxParam], j.Ausgaben[i].Belege[idxParam+1:]...)
+			weg := j.Ausgaben[i].Belege[idxParam]
+			// neue Liste statt Löschen an Ort und Stelle (Kopien der Ausgabe, z. B. im Kassenbericht, teilen sie sonst)
+			j.Ausgaben[i].Belege = slices.Delete(slices.Clone(j.Ausgaben[i].Belege), idxParam, idxParam+1)
 			text := fmt.Sprintf("Ausgabe %d: Beleg entfernt (%s)", year, ausgabeKurz(j.Ausgaben[i]))
 			if j.Ausgaben[i].Geprueft { // geprüft wurde mit diesem Beleg
 				j.Ausgaben[i].Geprueft, j.Ausgaben[i].GeprueftAm = false, ""
 				text += ", Prüfhaken entfernt"
 			}
 			a.st.audit("%s", text)
+			antwort := j.Ausgaben[i]
 			if err := a.st.saveLocked(); err != nil {
-				writeErr(w, err)
+				writeErr(w, err) // der Beleg bleibt eingetragen (zurückgesetzt), also auch die Datei
 				return
 			}
-			writeJSON(w, 200, j.Ausgaben[i])
+			a.st.entferneBeleg(weg) // erst nach dem Speichern: sonst zeigte der Eintrag ins Leere
+			writeJSON(w, 200, antwort)
 			return
 		}
 	}
@@ -596,8 +602,9 @@ type kategorieSumme struct {
 type kassenbericht struct {
 	Jahr            int      `json:"jahr"`
 	Paechter        int      `json:"paechter"`
-	Ausgestellt     int      `json:"ausgestellt"`    // Werte aus ausgestellten Rechnungen
-	Berechnet       int      `json:"berechnet"`      // vollständig, aber noch nicht ausgestellt
+	Ausgestellt     int      `json:"ausgestellt"` // Werte aus ausgestellten Rechnungen
+	Berechnet       int      `json:"berechnet"`   // vollständig, aber noch nicht ausgestellt
+	mitBeitrag      int      // Rechnungen mit Mitgliedsbeitrag (ohne Schlussrechnungen), für die Jahresmeldung
 	Unvollstaendig  []string `json:"unvollstaendig"` // nicht enthalten
 	WasserVerbrauch float64  `json:"wasserVerbrauch"`
 	StromVerbrauch  float64  `json:"stromVerbrauch"`
@@ -724,6 +731,9 @@ func (s *Store) kassenberichtLocked(v yearView) kassenbericht {
 
 	add := func(a Ablesung, r Result) {
 		t := &k.Summen
+		if a.Schluss == "" {
+			k.mitBeitrag++
+		}
 		if r.WasserVerbrauch != nil {
 			k.WasserVerbrauch += *r.WasserVerbrauch
 		}
@@ -840,7 +850,6 @@ func (a *App) handleVersorger(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, a.st.kassenberichtMitVorjahrLocked(v))
 }
 
-// handleAnfangsbestand setzt den Kassenbestand zu Jahresbeginn von Hand.
 // anfangNachfuehrenLocked: Wird in einem abgeschlossenen Jahr nachgebucht (späte Zahlung, nachgereichte Ausgabe),
 // folgt der automatisch übernommene Anfangsbestand des Folgejahres dem neuen Endbestand. Läuft vor jedem Speichern.
 // Der Aufrufer hält s.mu.
@@ -864,6 +873,7 @@ func (s *Store) anfangNachfuehrenLocked() {
 	}
 }
 
+// handleAnfangsbestand setzt den Kassenbestand zu Jahresbeginn von Hand.
 func (a *App) handleAnfangsbestand(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Betrag      *float64 `json:"betrag"`
@@ -873,9 +883,13 @@ func (a *App) handleAnfangsbestand(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if !validNumPtr(in.Betrag) {
-		writeErr(w, bad("Bitte eine Zahl ab 0 eingeben"))
-		return
+	if in.Betrag != nil {
+		if !validNum(math.Abs(*in.Betrag)) { // negativ ist erlaubt: ein Konto kann im Minus sein
+			writeErr(w, bad("Bitte eine gültige Zahl eingeben"))
+			return
+		}
+		b := round2(*in.Betrag)
+		in.Betrag = &b
 	}
 	year := a.yearParam(r)
 	a.st.mu.Lock()

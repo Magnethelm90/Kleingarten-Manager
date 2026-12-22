@@ -147,7 +147,7 @@ func buildEinladung(s Settings, t Termin) ([]byte, error) {
 	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
 	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · %s", s.VereinName, s.Ort), "", 0, "C", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · %s", s.VereinName, s.Ort), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 	return pdfBytes(pdf)
 }
 
@@ -210,7 +210,7 @@ func buildAnwesenheit(s Settings, t Termin, l []anwesenheitZeile, stunden bool) 
 		pdf.CellFormat(rightX-leftX, 6, passendKleinStil(pdf, "B", t.Titel, rightX-leftX, 11, 8), "", 0, "L", false, 0, "")
 		pdf.SetFont("lib", "", 10)
 		pdf.SetXY(leftX, 29)
-		pdf.CellFormat(rightX-leftX, 5, strings.Join(nonEmpty(terminWann(t), t.Ort), " · "), "", 0, "L", false, 0, "")
+		pdf.CellFormat(rightX-leftX, 5, passendKlein(pdf, strings.Join(nonEmpty(terminWann(t), t.Ort), " · "), rightX-leftX, 10, 7), "", 0, "L", false, 0, "")
 		y = 38
 		pdf.SetFillColor(fr, fg, fb)
 		pdf.SetDrawColor(120, 120, 120)
@@ -226,7 +226,7 @@ func buildAnwesenheit(s Settings, t Termin, l []anwesenheitZeile, stunden bool) 
 		pdf.SetFont("lib", "", 7.5)
 		pdf.SetTextColor(110, 110, 110)
 		pdf.SetXY(leftX, 287)
-		pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · %s · Seite %d von {nb}", s.VereinName, titel, pdf.PageNo()), "", 0, "C", false, 0, "")
+		pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · %s · Seite %d von {nb}", s.VereinName, titel, pdf.PageNo()), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	}
 	seite()

@@ -13,6 +13,7 @@ import (
 
 // ablesezeile ist eine Zeile des Ablesebogens: ein Garten mit seinen Zählern und den Vorjahresständen.
 type ablesezeile struct {
+	ID          string // Pächter-ID
 	Gartennr    string
 	Mitgliedsnr string
 	Name        string
@@ -37,7 +38,7 @@ func (s *Store) ablesezeilenLocked(year int) ([]ablesezeile, Settings, bool) {
 		}
 		a := v.Ablesungen[p.ID]
 		rows = append(rows, ablesezeile{
-			Gartennr: p.Gartennr, Mitgliedsnr: p.Mitgliedsnr, Name: p.Name,
+			ID: p.ID, Gartennr: p.Gartennr, Mitgliedsnr: p.Mitgliedsnr, Name: p.Name,
 			WasserNr: p.WasserzaehlerNr, StromNr: p.StromzaehlerNr, WasserVJ: a.WasserVJ, StromVJ: a.StromVJ, OhneStrom: p.OhneStrom,
 		})
 	}
@@ -82,21 +83,11 @@ func buildAblesebogen(s Settings, year int, rows []ablesezeile) ([]byte, error) 
 	pdf.AliasNbPages("{nb}")
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-9)
-		pdf.SetFont("lib", "", 8)
 		pdf.SetTextColor(90, 90, 90)
-		pdf.CellFormat(right-left, 4, fmt.Sprintf("%s · Ablesebogen %d · Seite %d von {nb}", s.VereinName, year, pdf.PageNo()), "", 0, "R", false, 0, "")
+		pdf.CellFormat(right-left, 4, passendKlein(pdf, fmt.Sprintf("%s · Ablesebogen %d · Seite %d von {nb}", s.VereinName, year, pdf.PageNo()), right-left, 8, 5), "", 0, "R", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
 
-	// fit kürzt einen Text so, dass er in die Spalte passt
-	fit := func(txt string, w float64) string {
-		r := []rune(txt)
-		for len(r) > 1 && pdf.GetStringWidth(string(r)) > w-2 {
-			r = r[:len(r)-1]
-			txt = string(r) + "…"
-		}
-		return txt
-	}
 	zahl := func(v *float64) string {
 		if v == nil {
 			return "–"
@@ -107,9 +98,8 @@ func buildAblesebogen(s Settings, year int, rows []ablesezeile) ([]byte, error) 
 	var y float64
 	kopf := func() {
 		pdf.AddPage()
-		pdf.SetFont("lib", "B", 15)
 		pdf.SetXY(left, 12)
-		pdf.CellFormat(right-left, 7, fmt.Sprintf("Ablesebogen %d – %s", year, s.VereinName), "", 0, "L", false, 0, "")
+		pdf.CellFormat(right-left, 7, passendKleinStil(pdf, "B", fmt.Sprintf("Ablesebogen %d – %s", year, s.VereinName), right-left, 15, 8), "", 0, "L", false, 0, "")
 		pdf.SetFont("lib", "", 10)
 		pdf.SetXY(left, 21)
 		pdf.CellFormat(right-left, 6, "Datum der Ablesung: ______________________      Abgelesen von: ______________________________      Eintragen ins Programm: Reiter »Zählerstände«", "", 0, "L", false, 0, "")
@@ -148,13 +138,8 @@ func buildAblesebogen(s Settings, year int, rows []ablesezeile) ([]byte, error) 
 		}
 		x := left
 		for i, c := range cells {
-			pdf.SetFont("lib", c.style, c.size)
 			pdf.SetXY(x, y)
-			txt := strings.TrimSpace(c.txt)
-			if i == 1 || i == 2 || i == 5 {
-				txt = fit(txt, cols[i].w)
-			}
-			pdf.CellFormat(cols[i].w, rowH, txt, "1", 0, c.align, false, 0, "")
+			pdf.CellFormat(cols[i].w, rowH, passendKleinStil(pdf, c.style, strings.TrimSpace(c.txt), cols[i].w-2, c.size, min(6.5, c.size)), "1", 0, c.align, false, 0, "")
 			x += cols[i].w
 		}
 		y += rowH

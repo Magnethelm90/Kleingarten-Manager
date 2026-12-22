@@ -32,7 +32,7 @@ func buildAufnahmeantrag(s Settings, b Bewerber, garten, datum string) ([]byte, 
 		pdf.CellFormat(46, 7, label, "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 		pdf.SetFont("lib", "", 10.5)
-		pdf.CellFormat(rightX-leftX-46, 7, wert, "", 0, "L", false, 0, "")
+		pdf.CellFormat(rightX-leftX-46, 7, passendKlein(pdf, wert, rightX-leftX-46, 10.5, 7), "", 0, "L", false, 0, "")
 		pdf.SetDrawColor(150, 150, 150)
 		pdf.Line(leftX+46, y+7, rightX, y+7)
 		y += 9

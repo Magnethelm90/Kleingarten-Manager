@@ -44,12 +44,36 @@ function hasDetails(a) {
   return !!(a && (a.versicherung || a.grundsteuer || a.auslagen || (a.hinweis && a.hinweis.trim())));
 }
 
+// Nach dem Speichern: Werte, Berechnung und Hinweise übernehmen und alles nachziehen, was davon abhängt.
+function ablesungUebernehmen(tr, p, body, res) {
+  body.datum = res.datum || '';
+  const datum = tr.querySelector('[data-f="datum"]');
+  if (datum && datum.value !== body.datum) datum.value = body.datum;
+  S.state.ablesungen[p.id] = body;
+  S.state.results[p.id] = res;
+  S.state.hinweise = S.state.hinweise || {};
+  if (res.hinweise && res.hinweise.length) S.state.hinweise[p.id] = res.hinweise; else delete S.state.hinweise[p.id];
+  S.schwundEingabe = null; // Wasser-Vergleich beim nächsten Öffnen neu berechnen
+  updateCalc(tr, res);
+  const zahl = document.querySelector('[data-vollstaendig]');
+  if (zahl) zahl.textContent = vollstaendigText(zahl.dataset.vollstaendig);
+  showSaved();
+  if ((S.state.issued || {})[p.id]) refreshIssued(tr);
+}
+function vollstaendigText(art) {
+  const alle = S.state.paechter, fertig = alle.filter((p) => S.state.results[p.id] && S.state.results[p.id].vollstaendig).length;
+  return art === 'schnell' ? `${fertig} von ${alle.length} vollständig` : `${alle.length} Pächter · ${fertig} vollständig`;
+}
+
 async function saveRow(tr, p) {
   const f = (k) => tr.querySelector(`[data-f="${k}"]`);
   const keys = ['wasserVJ', 'wasserAkt', 'stromVJ', 'stromAkt', 'stunden', 'abschlag'];
   const vals = {};
   let bad = false;
+  const cur = S.state.ablesungen[p.id] || {};
   for (const k of keys) {
+    // Bei Gärten ohne Strom gibt es die Stromfelder nicht: gespeicherte Werte unverändert lassen
+    if (!f(k)) { vals[k] = cur[k] ?? null; continue; }
     const v = parseNum(f(k).value);
     const wrong = Number.isNaN(v) || (v !== null && v < 0);
     f(k).classList.toggle('err', wrong);
@@ -58,26 +82,17 @@ async function saveRow(tr, p) {
   }
   if (bad) { toast('Bitte nur Zahlen ab 0 eingeben (Komma ist erlaubt).', 'err'); return; }
   try {
-    const wz = f('wz').value.trim(), sz = f('sz').value.trim();
-    if (wz !== p.wasserzaehlerNr || sz !== p.stromzaehlerNr) {
+    const wz = f('wz').value.trim(), sz = f('sz') ? f('sz').value.trim() : (p.stromzaehlerNr || '');
+    if (wz !== (p.wasserzaehlerNr || '') || sz !== (p.stromzaehlerNr || '')) {
       const np = await api('PUT', `/api/zaehler/${p.id}`, { wasserzaehlerNr: wz, stromzaehlerNr: sz });
       Object.assign(p, np);
     }
-    const cur = S.state.ablesungen[p.id] || {};
     const body = { ...cur, wasserVJ: vals.wasserVJ, wasserAkt: vals.wasserAkt, stromVJ: vals.stromVJ, stromAkt: vals.stromAkt,
       stunden: vals.stunden, abschlag: vals.abschlag ?? 0 };
     if (f('datum')) body.datum = f('datum').value;
     const res = await api('PUT', `/api/ablesung/${p.id}?year=${S.year}`, body);
-    body.datum = res.datum || '';
-    if (f('datum') && f('datum').value !== body.datum) f('datum').value = body.datum;
-    S.state.ablesungen[p.id] = body;
-    S.state.results[p.id] = res;
-    S.state.hinweise = S.state.hinweise || {};
     verbrauchToast(p, res);
-    if (res.hinweise && res.hinweise.length) S.state.hinweise[p.id] = res.hinweise; else delete S.state.hinweise[p.id];
-    updateCalc(tr, res);
-    showSaved();
-    if ((S.state.issued || {})[p.id]) refreshIssued(tr);
+    ablesungUebernehmen(tr, p, body, res);
   } catch (e) { handleErr(e); }
 }
 
@@ -88,11 +103,7 @@ async function saveWechsel(tr, p, art, wechsel) {
   const cur = S.state.ablesungen[p.id] || {};
   const body = { ...cur, [art.wKey]: wechsel };
   const res = await api('PUT', `/api/ablesung/${p.id}?year=${S.year}`, body);
-  S.state.ablesungen[p.id] = body;
-  S.state.results[p.id] = res;
-  S.state.hinweise = S.state.hinweise || {};
-  if (res.hinweise && res.hinweise.length) S.state.hinweise[p.id] = res.hinweise; else delete S.state.hinweise[p.id];
-  updateCalc(tr, res);
+  ablesungUebernehmen(tr, p, body, res);
   if (wechsel && wechsel.neueNr) {
     p[art.field === 'wz' ? 'wasserzaehlerNr' : 'stromzaehlerNr'] = wechsel.neueNr;
     const el = tr.querySelector(`[data-f="${art.field}"]`);
@@ -100,8 +111,6 @@ async function saveWechsel(tr, p, art, wechsel) {
   }
   const btn = tr.querySelector(`.wechselbtn-${art.field}`);
   if (btn) btn.classList.toggle('primary', !!wechsel);
-  showSaved();
-  if ((S.state.issued || {})[p.id]) refreshIssued(tr);
 }
 
 function wechselDialog(tr, p, art) {
@@ -124,7 +133,8 @@ function wechselDialog(tr, p, art) {
     } } : null,
     { label: 'Speichern', cls: 'primary', value: true, action: async () => {
       const ae = parseNum(altEnde.value), ns = parseNum(neuStart.value);
-      const leer = ae === null && ns === null && !neueNr.value.trim();
+      // der Anfangsstand ist mit 0 vorbelegt und zählt allein noch nicht als Wechsel
+      const leer = ae === null && !ns && !Number.isNaN(ns) && !neueNr.value.trim();
       if (!leer && (Number.isNaN(ae) || (ae !== null && ae < 0) || Number.isNaN(ns) || (ns !== null && ns < 0))) {
         toast('Bitte gültige Zahlen ab 0 eingeben.', 'err'); return false;
       }
@@ -155,13 +165,8 @@ async function detailsDialog(tr, p) {
       const body2 = { ...cur, versicherung: vs[0] ?? 0, grundsteuer: vs[1] ?? 0, auslagen: vs[2] ?? 0, hinweis: hint.value.trim(), datum: datum.value };
       try {
         const res = await api('PUT', `/api/ablesung/${p.id}?year=${S.year}`, body2);
-        body2.datum = res.datum || '';
-        S.state.ablesungen[p.id] = body2;
-        S.state.results[p.id] = res;
-        updateCalc(tr, res);
+        ablesungUebernehmen(tr, p, body2, res);
         tr.querySelector('.detailbtn').classList.toggle('primary', hasDetails(body2));
-        showSaved();
-        if ((S.state.issued || {})[p.id]) refreshIssued(tr);
       } catch (e) { handleErr(e); return false; }
     } },
   ]);
@@ -225,9 +230,9 @@ function eingabeRow(p, ro) {
     if (e.key !== 'Enter' || !e.target.dataset || !e.target.dataset.f) return;
     e.preventDefault();
     e.target.dispatchEvent(new Event('change'));
-    let next = tr.nextElementSibling;
-    while (next && next.hidden) next = next.nextElementSibling;
-    const t = next && next.querySelector(`[data-f="${e.target.dataset.f}"]`);
+    // Zeilen ohne dieses Feld (Garten ohne Strom) überspringen
+    let next = tr.nextElementSibling, t = null;
+    while (next && !(t = !next.hidden && next.querySelector(`[data-f="${e.target.dataset.f}"]`))) next = next.nextElementSibling;
     if (t) { t.focus(); t.select(); }
   });
   return tr;
@@ -298,7 +303,7 @@ async function eichungDialog() {
         h('button', { class: 'btn', title: 'Alle im Abrechnungsjahr getauschten Zähler mit Endstand und Anfangsstand, zum Gegenzeichnen',
           onclick: () => pdfDrucken({ url: `/api/admin/zaehlerwechsel/protokoll?year=${S.year}`, oeffnenUrl: `/api/admin/zaehlerwechsel/protokoll/oeffnen?year=${S.year}`, titel: 'Zählerwechsel-Protokoll', meldung: () => 'Das Protokoll wurde im PDF-Programm geöffnet.' }) },
         'Wechsel-Protokoll')),
-      h('div', { class: 'tablewrap', style: 'max-height:55vh' }, h('table', { class: 'data' },
+      h('div', { class: 'tablewrap', style: 'max-height:calc(.55 * var(--fh))' }, h('table', { class: 'data' },
         h('thead', null, h('tr', null, ['Garten', 'Pächter', 'Zähler', 'Eichjahr', 'Gültig bis', ''].map((t) => h('th', null, t)))),
         h('tbody', null, d.zeilen.map((z) => {
           const inp = h('input', { type: 'number', min: 1950, max: d.jahr + 1, value: z.eichjahr || '', placeholder: '–', style: 'width:80px' });
@@ -321,7 +326,6 @@ function viewSchnell() {
   const st = S.state;
   const ro = st.readOnly;
   const list = [...st.paechter].sort(cmpNr);
-  const done = list.filter((p) => st.results[p.id] && st.results[p.id].vollstaendig).length;
   const box = h('div');
   const sugg = h('div', { class: 'sugg' });
   const find = (q) => {
@@ -431,7 +435,7 @@ function viewSchnell() {
     h('p', { class: 'hint' }, (S.state.years || []).includes(S.state.year - 1)
       ? 'Nummer eintippen, Enter drücken, neue Stände eingeben. Der Vorjahresstand ist schon da. Mit Enter geht es zum nächsten Feld. Alles wird sofort gespeichert.'
       : 'Nummer eintippen, Enter drücken, Stände eingeben. Im ersten Jahr trägst du auch den Stand vom Vorjahr ein (die letzte Ablesung). Mit Enter geht es zum nächsten Feld. Alles wird sofort gespeichert.'),
-    h('div', { class: 'toolbar' }, input, h('span', { class: 'stat' }, `${done} von ${list.length} vollständig`), h('span', { class: 'saveind' }, '✓ gespeichert')),
+    h('div', { class: 'toolbar' }, input, h('span', { class: 'stat', 'data-vollstaendig': 'schnell' }, vollstaendigText('schnell')), h('span', { class: 'saveind' }, '✓ gespeichert')),
     sugg, box);
 }
 
@@ -463,7 +467,7 @@ function viewTabelle() {
   return h('div', null,
     h('p', { class: 'hint' }, 'Hier trägst du pro Pächter die Zählernummern, Zählerstände und Arbeitsstunden ein. Alles wird sofort gespeichert und die Beträge werden automatisch berechnet.'),
     h('div', { class: 'toolbar' }, search, nurOffen,
-      h('span', { class: 'stat' }, `${list.length} Pächter · ${done} vollständig`),
+      h('span', { class: 'stat', 'data-vollstaendig': 'tabelle' }, vollstaendigText('tabelle')),
       h('span', { class: 'saveind' }, '✓ gespeichert'),
       h('div', { class: 'spacer' }),
       h('a', { class: 'btn', href: `/api/export?year=${st.year}` }, 'Übersicht als Excel'),

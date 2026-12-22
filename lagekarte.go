@@ -194,7 +194,8 @@ func startMassstab(pos map[string]LagePos, bildBreite int) float64 {
 		}
 		ziel = math.Max(800, float64(maxX)+200)
 	}
-	return math.Round(ziel/float64(bildBreite)*1000) / 1000
+	// im selben Bereich, den das Speichern des Lageplans annimmt (sonst ließe sich der Plan danach nicht speichern)
+	return math.Min(20, math.Max(0.02, math.Round(ziel/float64(bildBreite)*1000)/1000))
 }
 
 // verkleinern skaliert ein Bild so, dass die längere Kante höchstens maxKante Bildpunkte hat (Mittelwert über die
@@ -204,7 +205,8 @@ func verkleinern(src image.Image, maxKante int) (image.Image, float64) {
 	w, h := b.Dx(), b.Dy()
 	faktor := math.Max(float64(w), float64(h)) / float64(maxKante)
 	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Src)
+	draw.Draw(rgba, rgba.Bounds(), image.White, image.Point{}, draw.Src) // durchsichtige Stellen (PNG) weiß statt schwarz
+	draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Over)
 	if faktor <= 1 {
 		return rgba, 1
 	}

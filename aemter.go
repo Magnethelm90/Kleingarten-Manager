@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"sort"
 	"time"
@@ -182,11 +183,13 @@ func (a *App) handleAmtCheckliste(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, notFound("Amtswechsel nicht gefunden"))
 		return
 	}
+	liste := maps.Clone(a.st.d.Aemter[i].Checkliste) // neu bauen: Kopien des Amts teilen sich sonst die Map
 	if in.Erledigt {
-		a.st.d.Aemter[i].Checkliste[in.Key] = time.Now().Format("2006-01-02")
+		liste[in.Key] = time.Now().Format("2006-01-02")
 	} else {
-		delete(a.st.d.Aemter[i].Checkliste, in.Key)
+		delete(liste, in.Key)
 	}
+	a.st.d.Aemter[i].Checkliste = liste
 	a.speichernUndAntworten(w, a.aemterAntwortLocked())
 }
 
@@ -218,7 +221,7 @@ func (s *Store) aemterAufgabenLocked(heute time.Time, add func(stufe, titel, tex
 			}
 		}
 		if x.Checkliste != nil && len(x.Checkliste) < len(amtsWechselPunkte) && tageBis(heute, x.Seit) >= -180 {
-			add("info", fmt.Sprintf("Amtsübergabe %s: %d Punkte offen", x.Amt, len(amtsWechselPunkte)-len(x.Checkliste)), "Bankvollmacht, Vereinsregister, Schlüssel und Zugänge – die Checkliste zeigt, was noch fehlt.", "admin:verwaltung:aemter", "Checkliste")
+			add("info", fmt.Sprintf("Amtsübergabe %s: %s offen", x.Amt, mehrzahl(len(amtsWechselPunkte)-len(x.Checkliste), "Punkt", "Punkte")), "Bankvollmacht, Vereinsregister, Schlüssel und Zugänge – die Checkliste zeigt, was noch fehlt.", "admin:verwaltung:aemter", "Checkliste")
 		}
 	}
 }

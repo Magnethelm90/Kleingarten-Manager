@@ -36,7 +36,7 @@ func (s *Store) zaehlerFehlenLocked(year int) (erinnerungDaten, bool) {
 	}
 	out := erinnerungDaten{Jahr: year, Fehlend: []fehlt{}}
 	for _, p := range v.Paechter {
-		if p.AusgeschiedenAm != "" || (p.Geloescht && !v.ReadOnly) {
+		if p.AusgeschiedenAm != "" {
 			continue
 		}
 		a := v.Ablesungen[p.ID]
@@ -132,7 +132,7 @@ func buildZaehlerAushang(s Settings, d erinnerungDaten, frist string) ([]byte, e
 	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
 	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), "", 0, "C", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 	return pdfBytes(pdf)
 }
 
@@ -159,6 +159,7 @@ func (a *App) handleZaehlerMail(w http.ResponseWriter, r *http.Request) {
 	a.st.mu.Lock()
 	d, ok := a.st.zaehlerFehlenLocked(year)
 	verein := a.st.d.Settings.VereinName
+	unterschrift := a.st.d.Settings.Brieftexte.text("unterschrift", nil)
 	a.st.mu.Unlock()
 	if !ok {
 		writeErr(w, notFound("Dieses Jahr gibt es nicht"))
@@ -167,7 +168,7 @@ func (a *App) handleZaehlerMail(w http.ResponseWriter, r *http.Request) {
 	frist := fristParam(r, 14)
 	betreff := fmt.Sprintf("Erinnerung: Zählerstände %d", year)
 	text := fmt.Sprintf("Liebe Gartenfreundin, lieber Gartenfreund,\n\nfür die Abrechnung %d fehlen uns noch die Zählerstände für Wasser (m³) und Strom (kWh) deines Gartens. "+
-		"Bitte teile sie uns bis spätestens %s mit.\n\nVielen Dank!\n%s\n%s", year, germanDate(frist), a.st.d.Settings.Brieftexte.text("unterschrift", nil), verein)
+		"Bitte teile sie uns bis spätestens %s mit.\n\nVielen Dank!\n%s\n%s", year, germanDate(frist), unterschrift, verein)
 	basis := "mailto:?subject=" + mailtoEscape(betreff) + "&body=" + mailtoEscape(text) + "&bcc="
 	var adressen []string
 	laenge := len(basis)

@@ -122,9 +122,14 @@ func (d *Data) entfernePerson(id string) bool {
 		}
 	}
 	for _, r := range d.Rechnungen {
-		if r.PaechterID == id && (r.Notiz != "" || r.Paechter.Notiz != "" || r.Paechter.Email != "" || r.Paechter.Telefon != "") {
+		if r.PaechterID != id {
+			continue
+		}
+		if r.Notiz != "" || r.Paechter.Notiz != "" || r.Paechter.Email != "" || r.Paechter.Telefon != "" {
 			r.Notiz, r.Paechter.Notiz, r.Paechter.Email, r.Paechter.Telefon, changed = "", "", "", "", true
-			r.gutschriftGruendeLeeren()
+		}
+		if !r.Bereinigt && r.gutschriftGruendeLeeren(geloeschtText) {
+			changed = true
 		}
 	}
 	behalten := d.Dokumente[:0]
@@ -179,12 +184,14 @@ func (d *Data) entfernePerson(id string) bool {
 	}
 	d.Maengel = maengel
 	for i := range d.Uebergaben {
+		// auch die ID (wie bei der Garten-Historie): über sie ließe sich das Protokoll mit den aufbewahrten
+		// Rechnungen wieder der Person zuordnen
 		u := &d.Uebergaben[i]
-		if u.AltID == id && u.AltName != geloeschtText {
-			u.AltName, u.AltMitgliedsnr, u.AltAnschrift, changed = geloeschtText, "", "", true
+		if u.AltID == id {
+			u.AltID, u.AltName, u.AltMitgliedsnr, u.AltAnschrift, changed = "", geloeschtText, "", "", true
 		}
-		if u.NeuID == id && u.NeuName != geloeschtText {
-			u.NeuName, u.NeuMitgliedsnr, u.NeuAnschrift, changed = geloeschtText, "", "", true
+		if u.NeuID == id {
+			u.NeuID, u.NeuName, u.NeuMitgliedsnr, u.NeuAnschrift, changed = "", geloeschtText, "", "", true
 		}
 	}
 	if name != "" && d.schwaerzeProtokoll(nr, name) {
@@ -221,8 +228,8 @@ func (d *Data) bereinigeAbgelaufene(aktuell int) (rechnungen int, jahre int, dat
 			continue
 		}
 		anonymisiere(&r.Paechter, fristAbgelaufenText)
-		r.Notiz, r.Bereinigt = "", true
-		r.gutschriftGruendeLeeren()
+		r.Notiz, r.Bereinigt, r.Einzug = "", true, nil
+		r.gutschriftGruendeLeeren(fristAbgelaufenText)
 		if r.Datei != "" {
 			dateien = append(dateien, r.Datei)
 			r.Datei = ""
@@ -341,6 +348,7 @@ type auskunftRechnung struct {
 	Notiz         string       `json:"notiz,omitempty"`
 	Bereinigt     bool         `json:"personenbezugEntfernt,omitempty"`
 	Gutschriften  []Gutschrift `json:"gutschriften,omitempty"`
+	Einzug        *Einzug      `json:"lastschrift,omitempty"`
 }
 
 type auskunft struct {
@@ -425,7 +433,7 @@ func (s *Store) auskunftLocked(id string) (auskunft, bool) {
 		if r.PaechterID == id {
 			a.Rechnungen = append(a.Rechnungen, auskunftRechnung{
 				Nummer: r.Nummer, Jahr: r.Jahr, Version: r.Version, Status: r.Status, Ausgestellt: r.Ausgestellt,
-				Gesamtbetrag: r.Result.Gesamt, BezahltAm: r.BezahltAm, BezahltBetrag: r.BezahltBetrag, Notiz: r.Notiz, Bereinigt: r.Bereinigt, Gutschriften: r.Gutschriften,
+				Gesamtbetrag: r.Result.Gesamt, BezahltAm: r.BezahltAm, BezahltBetrag: r.BezahltBetrag, Notiz: r.Notiz, Bereinigt: r.Bereinigt, Gutschriften: r.Gutschriften, Einzug: r.Einzug,
 			})
 		}
 	}
@@ -487,7 +495,8 @@ func (s *Store) auskunftLocked(id string) (auskunft, bool) {
 		}
 	}
 	for _, e := range s.d.AuditLog {
-		if (p.Name != "" && strings.Contains(e.Aktion, p.Name)) || (p.Mitgliedsnr != "" && strings.Contains(e.Aktion, p.Mitgliedsnr+" ")) {
+		// die Nummer nur als ganzes Wort: »5-20« steckt auch in »15-20 Meier«, und das ginge die Person nichts an
+		if (p.Name != "" && strings.Contains(e.Aktion, p.Name)) || (p.Mitgliedsnr != "" && strings.Contains(" "+e.Aktion, " "+p.Mitgliedsnr+" ")) {
 			a.Protokoll = append(a.Protokoll, e)
 		}
 	}
@@ -581,6 +590,16 @@ func (s *Store) datenschutzInfoLocked(aktuell int) datenschutzInfo {
 	}
 	for _, u := range s.d.Uebergaben {
 		if u.fristAbgelaufen(aktuell) {
+			info.FaelligJahre++
+		}
+	}
+	for _, x := range s.d.Spenden {
+		if x.fristVorbei(aktuell) {
+			info.FaelligJahre++
+		}
+	}
+	for _, l := range s.d.Lastschriften {
+		if l.fristVorbei(aktuell) {
 			info.FaelligJahre++
 		}
 	}

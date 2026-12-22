@@ -64,46 +64,46 @@ func (a *App) handleVereinsinfo(w http.ResponseWriter, r *http.Request) {
 
 // mappeAbschnitt setzt eine Überschrift in Vereinsfarbe und gibt die neue y-Position zurück.
 func mappeAbschnitt(pdf *fpdf.Fpdf, s Settings, y float64, titel string) float64 {
+	if _, hoehe := pdf.GetPageSize(); y > hoehe-37 { // keine Überschrift allein am Seitenende
+		y = neueSeiteOben(pdf)()
+	}
 	mr, mg, mb := markenfarbe(s.Farbe)
-	pdf.SetFont("lib", "B", 12)
 	pdf.SetTextColor(mr, mg, mb)
 	pdf.SetXY(leftX, y)
-	pdf.CellFormat(rightX-leftX, 6, titel, "", 0, "L", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 6, passendKleinStil(pdf, "B", titel, rightX-leftX, 12, 7), "", 0, "L", false, 0, "")
 	pdf.SetTextColor(0, 0, 0)
 	return y + 8
 }
 
 // mappeTabelle setzt Paare »Bezeichnung: Wert« in zwei Spalten.
 func mappeTabelle(pdf *fpdf.Fpdf, y float64, zeilen [][2]string) float64 {
+	_, hoehe := pdf.GetPageSize()
 	for _, z := range zeilen {
 		if z[1] == "" {
 			continue
 		}
-		pdf.SetFont("lib", "", 10)
+		if y+6 > hoehe-20 {
+			y = neueSeiteOben(pdf)()
+		}
 		pdf.SetTextColor(90, 90, 90)
 		pdf.SetXY(leftX, y)
-		pdf.CellFormat(55, 6, z[0], "", 0, "L", false, 0, "")
+		pdf.CellFormat(55, 6, passendKlein(pdf, z[0], 53, 10, 7), "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
-		pdf.SetFont("lib", "B", 10)
-		pdf.SetXY(leftX+55, y)
-		pdf.MultiCell(rightX-leftX-55, 6, z[1], "", "L", false)
-		y = pdf.GetY()
+		y = fliesstext(pdf, y, leftX+55, rightX-leftX-55, 6, "B", 10, z[1], hoehe-20, neueSeiteOben(pdf))
 	}
 	return y + 3
 }
 
 func mappeText(pdf *fpdf.Fpdf, y float64, txt string, groesse float64) float64 {
-	pdf.SetFont("lib", "", groesse)
-	pdf.SetXY(leftX, y)
-	pdf.MultiCell(rightX-leftX, groesse*0.5, txt, "", "L", false)
-	return pdf.GetY() + 3
+	_, hoehe := pdf.GetPageSize()
+	return fliesstext(pdf, y, leftX, rightX-leftX, groesse*0.5, "", groesse, txt, hoehe-20, neueSeiteOben(pdf)) + 3
 }
 
 func mappeFuss(pdf *fpdf.Fpdf, s Settings, text string) {
-	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
-	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, text, "", 0, "C", false, 0, "")
+	breite, hoehe := pdf.GetPageSize() // auch im Querformat unten auf der Seite (vorher fest 287 mm: darunter)
+	pdf.SetXY(leftX, hoehe-10)
+	pdf.CellFormat(breite-2*leftX, 4, passendKlein(pdf, text, breite-2*leftX, 7.5, 5), "", 0, "C", false, 0, "")
 	pdf.SetTextColor(0, 0, 0)
 }
 
@@ -140,7 +140,7 @@ func (s *Store) willkommenLocked(id string, heute time.Time) (willkommenDaten, e
 			d.Seit = e.Seit
 		}
 	}
-	ab, bis := heute.Format("2006-01-02"), heute.AddDate(1, 0, 0).Format("2006-01-02")
+	ab, bis := heute.Format("2006-01-02"), monateDazu(heute, 12).Format("2006-01-02")
 	for _, t := range s.d.Termine {
 		if t.Datum >= ab && t.Datum < bis && len(d.Termine) < 14 {
 			d.Termine = append(d.Termine, t)
@@ -314,9 +314,9 @@ func (s *Store) exposeLocked(nr string) (exposeDaten, error) {
 		bekannt = true
 	}
 	for i := range s.d.Wertermittlungen {
-		w := &s.d.Wertermittlungen[i]
+		w := s.d.Wertermittlungen[i] // Kopie: das PDF entsteht ohne Datensperre
 		if w.Gartennr == nr && (d.Wert == nil || w.Datum > d.Wert.Datum) {
-			d.Wert, bekannt = w, true
+			d.Wert, bekannt = &w, true
 		}
 	}
 	if !bekannt {
@@ -361,7 +361,7 @@ func buildExpose(d exposeDaten) ([]byte, error) {
 	if d.Frei {
 		unter = "Zu vergeben im " + s.VereinName
 	}
-	pdf.CellFormat(rightX-leftX, 6, unter, "", 0, "L", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 6, passendKlein(pdf, unter, rightX-leftX, 11, 7), "", 0, "L", false, 0, "")
 	y += 7
 	pdf.SetFont("lib", "B", 24)
 	pdf.SetTextColor(mr, mg, mb)

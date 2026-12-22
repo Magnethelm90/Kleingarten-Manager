@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -115,7 +116,8 @@ func (a *App) handleGutschriftLoeschen(w http.ResponseWriter, r *http.Request) {
 	g := x.Gutschriften[len(x.Gutschriften)-1]
 	zahlungFestschreiben(x) // die Zahlung bleibt, was sie war; der Rest ist wieder offen
 	x.Ratenplan = nil       // der Betrag ändert sich, der alte Plan passt nicht mehr (wie beim Anlegen)
-	x.Gutschriften = x.Gutschriften[:len(x.Gutschriften)-1]
+	// neue Liste statt kürzen: Kopien der Rechnung behalten so ihre Gutschriften (ein späteres append schriebe sonst hinein)
+	x.Gutschriften = slices.Clone(x.Gutschriften[:len(x.Gutschriften)-1])
 	if len(x.Gutschriften) == 0 {
 		x.Gutschriften = nil
 	}
@@ -140,8 +142,11 @@ func (a *App) gutschriftPDF(r *http.Request) ([]byte, string, error) {
 	a.st.mu.Lock()
 	x := a.st.rechnungLocked(r.PathValue("id"))
 	var cp Rechnung
+	var p Paechter
+	var einzug *Einzug
 	if x != nil {
 		cp = *x
+		p, einzug = a.st.mitAktuellerAnschriftLocked(x), a.st.rechnungsEinzugLocked(x, time.Now())
 		cp.Gutschriften = append([]Gutschrift{}, x.Gutschriften...)
 	}
 	a.st.mu.Unlock()
@@ -152,15 +157,16 @@ func (a *App) gutschriftPDF(r *http.Request) ([]byte, string, error) {
 	if v, err := strconv.Atoi(r.URL.Query().Get("nr")); err == nil && v >= 1 && v <= n {
 		n = v
 	}
-	pdf, err := buildGutschrift(cp.Settings, cp.Paechter, &cp, n-1)
+	pdf, err := buildGutschrift(cp.Settings, p, &cp, n-1, einzug)
 	if err != nil {
 		return nil, "", err
 	}
 	return pdf, safeName(cp.Gutschriften[n-1].Nummer+"_"+cp.Paechter.Name, 80) + ".pdf", nil
 }
 
-// buildGutschrift erzeugt das Schreiben zur Gutschrift Nummer idx (0-basiert) der Rechnung.
-func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, error) {
+// buildGutschrift erzeugt das Schreiben zur Gutschrift Nummer idx (0-basiert) der Rechnung. e: Der Rest wird per
+// Lastschrift eingezogen, nil = Überweisung.
+func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int, e *Einzug) ([]byte, error) {
 	if idx < 0 || idx >= len(rec.Gutschriften) {
 		return nil, errors.New("Gutschrift nicht gefunden")
 	}
@@ -239,21 +245,33 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 	y += 14
 
 	bezahlt := paidAmount(rec)
+	bis := "bis zum " + germanDate(s.Zahlungsziel)
+	if s.Zahlungsziel < g.Datum { // das alte Zahlungsziel ist schon vorbei
+		bis = "umgehend"
+	}
 	var hinweis string
 	switch {
 	case rec.BezahltAm != "" && bezahlt > nachher+0.004:
 		hinweis = fmt.Sprintf("Die Rechnung wurde bereits bezahlt. Der Verein erstattet Ihnen den zu viel gezahlten Betrag von %s auf das Ihnen bekannte Konto beziehungsweise verrechnet ihn mit der nächsten Abrechnung.", fmtEUR(round2(bezahlt-nachher)))
 	case nachher <= 0.004:
 		hinweis = "Damit ist die Rechnung ausgeglichen. Es ist nichts mehr zu zahlen."
+	case e != nil && bezahlt > 0.004:
+		hinweis = fmt.Sprintf("Bereits eingegangen sind %s. Den Rest von %s ziehen wir %s ein. Bitte überweisen Sie nichts.", fmtEUR(bezahlt), fmtEUR(round2(nachher-bezahlt)), e.satz())
+	case e != nil:
+		hinweis = fmt.Sprintf("Den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) ziehen wir %s ein. Bitte überweisen Sie nichts.", fmtEUR(nachher), e.satz())
+	case bezahlt > 0.004: // Teilzahlung: nur der Rest ist noch zu überweisen
+		hinweis = fmt.Sprintf("Bereits eingegangen sind %s. Bitte überweisen Sie nur noch den Rest von %s %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
+			fmtEUR(bezahlt), fmtEUR(round2(nachher-bezahlt)), bis, s.BankName, s.IBAN, rec.Nummer)
 	default:
-		hinweis = fmt.Sprintf("Bitte überweisen Sie nur noch den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) bis zum %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s. Eine bereits eingegangene Zahlung ist angerechnet.",
-			fmtEUR(nachher), germanDate(s.Zahlungsziel), s.BankName, s.IBAN, rec.Nummer)
+		hinweis = fmt.Sprintf("Bitte überweisen Sie nur noch den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
+			fmtEUR(nachher), bis, s.BankName, s.IBAN, rec.Nummer)
 	}
 	pdf.SetFont("lib", "", 10)
 	pdf.SetXY(leftX, y)
 	pdf.MultiCell(rightX-leftX, 4.9, hinweis, "", "L", false)
 	y = pdf.GetY() + 6
-	feld(leftX, rightX-leftX, s.Brieftexte.text("unterschrift", nil), "", 10, "L")
+	pdf.SetXY(leftX, y)
+	pdf.CellFormat(rightX-leftX, rowH, passendKlein(pdf, s.Brieftexte.text("unterschrift", nil), rightX-leftX, 10, 7), "", 0, "L", false, 0, "")
 	y += rowH + 3
 	feld(leftX, rightX-leftX, "Dieses Schreiben wird maschinell erstellt und ist ohne Unterschrift gültig.", "", 8, "L")
 	if y > 285 {
@@ -264,8 +282,14 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 
 // gutschriftGruendeLeeren entfernt den Freitext der Gutschriften (kann Namen oder Gesundheitsangaben enthalten); die
 // Beträge bleiben für die Buchführung.
-func (r *Rechnung) gutschriftGruendeLeeren() {
-	for i := range r.Gutschriften {
-		r.Gutschriften[i].Grund = fristAbgelaufenText
+// text steht danach an seiner Stelle. Liefert true, wenn sich etwas geändert hat.
+func (r *Rechnung) gutschriftGruendeLeeren(text string) bool {
+	neu, changed := slices.Clone(r.Gutschriften), false // neue Liste statt Ändern an Ort und Stelle
+	for i := range neu {
+		if neu[i].Grund != text {
+			neu[i].Grund, changed = text, true
+		}
 	}
+	r.Gutschriften = neu
+	return changed
 }

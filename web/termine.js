@@ -49,7 +49,7 @@ function terminDialog(t) {
       try {
         if (isNew && f.serie.value) {
           const r = await api('POST', '/api/admin/termine-serie', { ...data, rhythmus: f.serie.value, bis: f.serieBis.value });
-          toast(`${r.angelegt} Termine angelegt`, 'ok');
+          toast(`${anz(r.angelegt, 'Termin', 'Termine')} angelegt`, 'ok');
           return true;
         }
         if (isNew) await api('POST', '/api/admin/termine', data);
@@ -306,7 +306,7 @@ function viewTermine() {
           istAdmin ? terminAktionen(t, vorbei, neu, loeschen) : null);
       })))))
       : h('div', { class: 'card' }, leer('kalender', `Noch keine Termine für ${jahr}`,
-        vorjahr && istAdmin ? `Aus ${jahr - 1} sind ${vorjahr} Termine eingetragen. Mit einem Klick übernimmst du sie auf dieselben Wochentage.` : 'Trag Arbeitseinsätze, Versammlungen und Feste ein. Daraus wird ein Aushang zum Ausdrucken und eine Kalenderdatei.',
+        vorjahr && istAdmin ? `Aus ${jahr - 1} ${vorjahr === 1 ? 'ist' : 'sind'} ${anz(vorjahr, 'Termin', 'Termine')} eingetragen. Mit einem Klick übernimmst du alles auf dieselben Wochentage.` : 'Trag Arbeitseinsätze, Versammlungen und Feste ein. Daraus wird ein Aushang zum Ausdrucken und eine Kalenderdatei.',
         istAdmin ? (vorjahr ? `Termine aus ${jahr - 1} übernehmen` : '+ Termin eintragen') : null,
         vorjahr ? uebernehmen : () => neu({ datum: `${jahr}-01-01` }))));
 }
@@ -630,7 +630,7 @@ function handyErgebnisEinlesen() {
       const r = await api('POST', '/api/admin/ablesung-handy/import', fd, true);
       await reload();
       await modal('Zählerstände übernommen', h('div', null,
-        h('p', null, `${r.uebernommen} Gärten wurden aktualisiert, ${r.unveraendert} waren schon so eingetragen.`),
+        h('p', null, `${anz(r.uebernommen, 'Garten wurde', 'Gärten wurden')} aktualisiert, ${r.unveraendert} ${r.unveraendert === 1 ? 'war' : 'waren'} schon so eingetragen.`),
         r.hinweise.length ? h('div', { class: 'banner warn' }, h('b', null, 'Bitte prüfen:'), h('ul', null, r.hinweise.map((x) => h('li', null, x)))) : h('p', { class: 'hint' }, 'Keine Auffälligkeiten.')),
       [{ label: 'Schließen', cls: 'primary', value: true }]);
     } catch (e) { handleErr(e); }
@@ -659,7 +659,7 @@ async function stundenkontoDialog(jahr) {
         h('thead', null, h('tr', null, ['Garten', 'Name', 'Geleistet', 'Fehlt', 'Ersatzzahlung', ''].map((t, i) => h('th', { class: i > 1 && i < 5 ? 'r' : '' }, t)))),
         h('tbody', null, k.zeilen.map((z) => h('tr', null,
           h('td', null, z.gartennr), h('td', null, z.name),
-          h('td', { class: 'r' }, nfFlex.format(z.ist), z.einsaetze ? h('span', { class: 'hint' }, ` (${z.einsaetze} Einsätze)`) : null),
+          h('td', { class: 'r' }, nfFlex.format(z.ist), z.einsaetze ? h('span', { class: 'hint' }, ` (${anz(z.einsaetze, 'Einsatz', 'Einsätze')})`) : null),
           h('td', { class: 'r' }, z.erfuellt ? h('span', { class: 'badge ok' }, 'erfüllt') : nfFlex.format(z.fehlt)),
           h('td', { class: 'r' }, z.ersatz ? eur(z.ersatz) : '–'),
           h('td', { class: 'r' }, h('button', { class: 'btn small', onclick: () => nachtragen(z) }, '+ Stunden'), ' ',
@@ -667,15 +667,16 @@ async function stundenkontoDialog(jahr) {
       h('p', { class: 'hint' }, `Zu erwartende Ersatzzahlungen insgesamt: ${eur(k.ersatzSumme)}`));
   };
   const nachtragen = async (z) => {
-    const std = h('input', { type: 'number', step: '0.5', min: '-24', max: '24', value: '', style: 'width:6em', placeholder: 'z. B. 3' });
-    const ok = await modal(`Stunden nachtragen – Garten ${z.gartennr}`, h('div', null,
+    const std = h('input', { type: 'text', inputmode: 'decimal', value: '', style: 'width:6em', placeholder: 'z. B. 2,5' });
+    await modal(`Stunden nachtragen – Garten ${z.gartennr}`, h('div', null,
       h('p', { class: 'hint' }, `${z.name} hat bisher ${nfFlex.format(z.ist)} Stunden. Für Einsätze mit Termin im Jahresplaner trägst du die Stunden dort ein. Hier geht es um einzelne Stunden außerhalb davon. Mit einer negativen Zahl nimmst du Stunden zurück.`),
-      h('label', null, 'Stunden ', std)), [{ label: 'Abbrechen', value: false }, { label: 'Eintragen', cls: 'primary', value: true }]);
-    if (!ok) return;
-    try {
-      await api('POST', '/api/admin/stundenkonto/buchen', { paechterId: z.paechterId, jahr, stunden: Number(std.value) });
-      await laden(); zeichnen(); await reload(); toast('Stunden eingetragen', 'ok');
-    } catch (e) { handleErr(e); }
+      h('label', null, 'Stunden ', std)), [{ label: 'Abbrechen', value: false }, { label: 'Eintragen', cls: 'primary', value: true, action: async () => {
+      const n = parseNum(std.value);
+      if (!n || Number.isNaN(n)) { toast('Bitte die Stunden als Zahl eintragen, z. B. 2,5.', 'err'); std.focus(); return false; }
+      try { await api('POST', '/api/admin/stundenkonto/buchen', { paechterId: z.paechterId, jahr, stunden: n }); } catch (e) { handleErr(e); return false; }
+      toast('Stunden eingetragen', 'ok');
+      try { await laden(); zeichnen(); await reload(); } catch (e) { handleErr(e); }
+    } }]);
   };
   zeichnen();
   await breiterDialog(`Arbeitsstunden ${jahr}`, inhalt, [
@@ -701,7 +702,7 @@ async function befragungenDialog() {
     inhalt.replaceChildren(
       h('p', { class: 'hint' }, 'Drei Schritte: Fragebogen drucken und verteilen, ausgefüllte Bögen mit dem Erfassungsbogen auszählen, Zahlen eintragen – die Auswertung kommt ohne Namen in die Versammlungsunterlagen.'),
       liste.length ? h('div', null, liste.map((b) => h('div', { class: 'bericht-kachel' },
-        h('div', null, h('b', null, b.titel), h('p', { class: 'hint' }, `${b.fragen.length} Fragen${b.datum ? ' · bis ' + deDate(b.datum) : ''} · ${b.rueckgabe ? b.rueckgabe + ' Bögen ausgezählt' : 'noch nicht ausgezählt'}`)),
+        h('div', null, h('b', null, b.titel), h('p', { class: 'hint' }, `${anz(b.fragen.length, 'Frage', 'Fragen')}${b.datum ? ' · bis ' + deDate(b.datum) : ''} · ${b.rueckgabe ? anz(b.rueckgabe, 'Bogen', 'Bögen') + ' ausgezählt' : 'noch nicht ausgezählt'}`)),
         h('div', { class: 'row' },
           h('button', { class: 'btn small', onclick: () => befragungPdf(b, 'fragebogen', 'Fragebogen') }, 'Fragebogen'),
           h('button', { class: 'btn small', onclick: () => befragungPdf(b, 'erfassung', 'Erfassungsbogen') }, 'Erfassungsbogen'),
@@ -856,7 +857,8 @@ async function jahreszahlenDialog(jahr, start) {
     kopf.replaceChildren(reiterLeiste(reiter.map(([k, l]) => ({ label: l, aktiv: k === aktiv, geh: () => { aktiv = k; zeigen(); } })), 'Jahreszahlen'));
     inhalt.replaceChildren(h('p', { class: 'hint' }, 'Wird geladen …'));
     const r = reiter.find((x) => x[0] === aktiv);
-    try { inhalt.replaceChildren(await r[2]()); } catch (e) { inhalt.replaceChildren(h('p', { class: 'hint' }, 'Konnte nicht geladen werden.')); handleErr(e); }
+    // Wer schnell weiterklickt, soll nicht den Inhalt des vorigen Reiters sehen
+    try { const neu = await r[2](); if (r[0] === aktiv) inhalt.replaceChildren(neu); } catch (e) { if (r[0] === aktiv) inhalt.replaceChildren(h('p', { class: 'hint' }, 'Konnte nicht geladen werden.')); handleErr(e); }
   };
   zeigen();
   await breiterDialog(`Jahreszahlen ${jahr}`, h('div', null, kopf, inhalt), [{ label: 'Schließen', cls: 'primary', value: true }]);
@@ -873,14 +875,14 @@ async function papierkorbDialog() {
   const zeichnen = () => {
     inhalt.replaceChildren(
       h('p', { class: 'hint' }, 'Gelöschte Mängel, Termine, Beschlüsse, Verträge und Ausgaben (samt Belegen) bleiben 30 Tage hier liegen und lassen sich zurückholen. Gelöschte Pächter bleiben, bis du sie unter »Pächter« endgültig löschst. Die Warteliste hat aus Datenschutzgründen keinen Papierkorb.'),
-      !liste.length && !pliste.length ? leer('Der Papierkorb ist leer.') : h('table', { class: 'tbl' },
+      !liste.length && !pliste.length ? leer('papierkorb', 'Der Papierkorb ist leer', 'Gelöschte Einträge erscheinen hier und lassen sich zurückholen.') : h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, ['Art', 'Eintrag', 'Gelöscht', 'Noch', ''].map((t) => h('th', null, t)))),
         h('tbody', null,
           pliste.map((p) => h('tr', null,
             h('td', null, 'Pächter'), h('td', null, `${p.name}${p.gartennr ? ' (Garten ' + p.gartennr + ')' : ''}`), h('td', null, deDate(p.geloeschtAm)), h('td', null, 'unbegrenzt'),
             h('td', { class: 'r' }, h('button', { class: 'btn small', onclick: () => paechterZurueck(p) }, 'Zurückholen')))),
           liste.map((z) => h('tr', null,
-            h('td', null, z.artText), h('td', null, z.titel), h('td', null, deDate(z.geloeschtAm)), h('td', null, `${z.nochTage} Tage`),
+            h('td', null, z.artText), h('td', null, z.titel), h('td', null, deDate(z.geloeschtAm)), h('td', null, anz(z.nochTage, 'Tag', 'Tage')),
             h('td', { class: 'r' }, h('button', { class: 'btn small', onclick: () => zurueckholen(z) }, 'Zurückholen')))))));
   };
   const zurueckholen = async (z) => {

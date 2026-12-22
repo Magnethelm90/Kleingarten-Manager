@@ -27,8 +27,9 @@ func mailtoEscape(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
-// rechnungsMail liefert Betreff und Text der E-Mail zu einer ausgestellten Rechnung.
-func rechnungsMail(r *Rechnung) (betreff, text string) {
+// rechnungsMail liefert Betreff und Text der E-Mail zu einer ausgestellten Rechnung. e: Der Betrag wird nach heutigem
+// Stand per Lastschrift eingezogen (siehe rechnungsEinzugLocked), nil = Überweisung.
+func rechnungsMail(r *Rechnung, e *Einzug) (betreff, text string) {
 	s, p := r.Settings, r.Paechter
 	verein := strings.TrimSpace(s.VereinName)
 	betreff = fmt.Sprintf("Jahresabrechnung %d – Rechnungs-Nr. %s", r.Jahr, r.Nummer)
@@ -47,10 +48,38 @@ func rechnungsMail(r *Rechnung) (betreff, text string) {
 	fmt.Fprintf(&b, "anbei erhalten Sie Ihre Jahresabrechnung %d (Rechnungs-Nr. %s) als PDF-Datei.\n\n", r.Jahr, r.Nummer)
 	switch g := r.Result.Gesamt; {
 	case g > 0:
+		offen := openAmount(r)
 		if len(r.Gutschriften) > 0 { // nach einer Gutschrift ist weniger zu zahlen als auf der Rechnung steht
 			fmt.Fprintf(&b, "Nach Abzug der Gutschrift beträgt der Rechnungsbetrag noch %s.\n", fmtEUR(zuZahlen(r)))
 		}
-		fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s bis zum %s auf folgendes Konto:\n", fmtEUR(zuZahlen(r)), germanDate(s.Zahlungsziel))
+		if offen <= 0.004 { // schon bezahlt oder durch Gutschrift ausgeglichen: nicht noch einmal zur Überweisung auffordern
+			b.WriteString("Der Betrag ist bereits ausgeglichen – bitte nichts überweisen.\n\n")
+			break
+		}
+		if e != nil {
+			was := "Den Betrag"
+			if r.BezahltAm != "" {
+				fmt.Fprintf(&b, "Bisher sind %s eingegangen. ", fmtEUR(paidAmount(r)))
+				was = "Den Rest"
+			}
+			fmt.Fprintf(&b, "%s von %s ziehen wir %s ein. Bitte überweisen Sie nichts", was, fmtEUR(offen), e.satz())
+			if r.Einzug == nil { // die Rechnung ist älter als das Mandat und nennt noch eine Überweisung
+				b.WriteString(", auch wenn auf der Rechnung noch eine Überweisung genannt ist")
+			}
+			b.WriteString(".\n\n")
+			break
+		}
+		if r.Einzug != nil {
+			b.WriteString("Der auf der Rechnung angekündigte Einzug per Lastschrift entfällt.\n")
+		}
+		switch {
+		case len(r.Ratenplan) > 0: // vereinbarter Ratenplan: die nächste offene Rate, nicht das allgemeine Zahlungsziel
+			fmt.Fprintf(&b, "Wie vereinbart zahlen Sie in Raten; noch offen sind %s, die nächste Rate ist am %s fällig. Bitte auf folgendes Konto:\n", fmtEUR(offen), germanDate(faelligAm(r)))
+		case r.BezahltAm != "" && offen > 0.004:
+			fmt.Fprintf(&b, "Bisher sind %s eingegangen. Bitte überweisen Sie den Rest von %s bis zum %s auf folgendes Konto:\n", fmtEUR(paidAmount(r)), fmtEUR(offen), germanDate(s.Zahlungsziel))
+		default:
+			fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s bis zum %s auf folgendes Konto:\n", fmtEUR(zuZahlen(r)), germanDate(s.Zahlungsziel))
+		}
 		if s.BankName != "" {
 			fmt.Fprintf(&b, "%s\n", s.BankName)
 		}
@@ -89,7 +118,7 @@ func (a *App) rechnungsPDFBereit(rec Rechnung) (string, error) {
 	case statErr != nil && !os.IsNotExist(statErr):
 		return "", statErr
 	case statErr != nil:
-		pdf, err := buildInvoice(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result)
+		pdf, err := buildInvoice(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result, rec.Einzug)
 		if err != nil {
 			return "", bad(err.Error())
 		}
@@ -133,6 +162,7 @@ func (a *App) handleRechnungEmail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	kopie := *rec
+	einzug := a.st.rechnungsEinzugLocked(rec, time.Now())
 	aktuelleTexte := a.st.d.Settings.Brieftexte // die Mail entsteht heute: aktuelle Brieftexte, Rechnung bleibt wie ausgestellt
 	a.st.mu.Unlock()
 
@@ -147,7 +177,7 @@ func (a *App) handleRechnungEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	mail := kopie
 	mail.Settings.Brieftexte = aktuelleTexte
-	betreff, text := rechnungsMail(&mail)
+	betreff, text := rechnungsMail(&mail, einzug)
 	openMailFn("mailto:" + url.PathEscape(email) + "?subject=" + mailtoEscape(betreff) + "&body=" + mailtoEscape(text))
 	revealPathFn(full)
 

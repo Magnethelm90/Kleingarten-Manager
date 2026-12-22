@@ -16,18 +16,28 @@ async function loadAufgaben() {
 }
 
 // Ziel aus Cockpit oder Vereinsjahr öffnen: admin:<bereich>[:<unterseite>] oder tab:<reiter>[:eichung]
-function zielOeffnen(ziel) {
+async function zielOeffnen(ziel) {
   const [art, wohin, unter] = ziel.split(':');
   if (art === 'admin') adminTabWaehlen(wohin); else S.tab = wohin;
   if (wohin === 'inventar') S.invSeite = unter || 'schluessel';
   if (wohin === 'verwaltung') S.verwSeite = unter || 'beschluesse';
   if (wohin === 'kassenbericht') S.kasseNurOhneBeleg = unter === 'ohnebeleg';
+  if (wohin === 'kassenbericht' && unter === 'schwund') { S.kasseYear = S.state.currentYear; S.esOffen = S.esOffen || new Set(); S.esOffen.add('kb-schwund'); }
   if (wohin === 'maengel') S.maengelSeite = unter || 'maengel';
   if (wohin === 'einstellungen' && unter) { S.esOffen = S.esOffen || new Set(); S.esOffen.add('es-' + unter); }
-  render();
+  if (wohin === 'uebersicht') uebersichtAuffrischen();
+  if (ohneJahresauswahl() && S.state.year !== S.state.currentYear) { S.year = S.state.currentYear; await reload(); } else render();
   window.scrollTo(0, 0);
   if (wohin === 'einstellungen' && unter) { const el = document.getElementById('es-' + unter); if (el) el.scrollIntoView({ block: 'start' }); }
   if (unter === 'eichung') eichungDialog();
+  // Der Kassenbericht lädt erst: warten, bis die Karte da ist (höchstens fünf Sekunden)
+  if (unter === 'schwund') {
+    for (let n = 0; n < 50 && S.adminTab === 'kassenbericht'; n++) {
+      const el = document.getElementById('kb-schwund');
+      if (el && S.schwund && S.pruefung) { el.scrollIntoView({ block: 'start' }); break; }
+      await new Promise((r) => { setTimeout(r, 100); });
+    }
+  }
 }
 
 // ------------------------------------------------------------------ Übersicht: Vereinsjahr
@@ -203,6 +213,55 @@ function seiteWiederherstellen() {
 
 // »Was hat sich geändert?«: einmal nach einem Update. Die letzte gesehene Version merkt sich der Browser.
 const NEUERUNGEN = [
+  { version: '1.6.3', punkte: [
+    'Lastschrift: Wer ein Mandat für die Jahresrechnung hat, liest auf Rechnung, Gutschrift und in der E-Mail, wann der Betrag eingezogen wird – statt der Bitte um Überweisung. Vor dem angekündigten Tag zieht das Programm nicht ein. Statt zu mahnen erinnert die Übersicht an den Einzug.',
+    'Mahnung bei Ratenzahlung: Gefordert werden nur die überfälligen Raten, die späteren bleiben zu ihren Terminen fällig. Ist noch keine Rate überfällig, wird nicht gemahnt.',
+    'Mahnung und Gutschrift gehen an die Anschrift, die jetzt beim Pächter eingetragen ist. Die Rechnung selbst bleibt, wie sie ausgestellt wurde.',
+    'Versammlungspaket: Nach dem Jahreswechsel enthält es den Jahresbericht und den Prüfbericht des abgeschlossenen Vorjahres.',
+    'Fristen in Jahren (Amtszeit nach einer Wahl, Gültigkeit des Bescheids zur Gemeinnützigkeit) enden vom 29.02. aus am 28.02. statt am 01.03.',
+    'Zuwendungsbestätigungen sind am letzten Gültigkeitstag des Bescheids den ganzen Tag möglich, nicht nur bis Mitternacht des Vortags.',
+    'Unsinnig große Beträge (Kontostand in der Kassenprüfung, Zeilen im Kontoauszug) führen nicht mehr zu einem internen Fehler.',
+    'Die Tabelle »Frühere Amtsinhaber« lässt sich am Handy seitlich schieben und macht die Seite nicht mehr zu breit.',
+    'PDFs: Lange Texte (Beschlüsse, Rundschreiben, Protokolle, Befragungen, Haushaltsplan, Übergabeprotokoll, Mängelschreiben, Briefe) gehen auf der nächsten Seite weiter statt über den Rand; lange Grußformeln, Namen und Anschriften passen in ihre Zeile.',
+    'Stimmzettel mit vielen Kandidaten: Die Kästchen liegen nicht mehr übereinander. Die Fußzeile steht auch im Querformat auf der Seite.',
+    'Preise je m³ oder kWh erscheinen auf Rechnung, Pachtvertrag und Vereinsakte mit bis zu vier Nachkommastellen, wie eingegeben.',
+    'SEPA: Neujahr, Karfreitag, Ostermontag, 1. Mai und Weihnachten gelten nicht als Bankarbeitstag. Die IBAN eines schon genutzten Mandats lässt sich nicht mehr ändern (dafür ein neues Mandat anlegen).',
+    'Kündigungen über den Jahreswechsel werden richtig als fristgerecht erkannt.',
+    'Nach einer Teilzahlung nennen Gutschrift-Schreiben und Rechnungs-E-Mail den noch offenen Rest; mit Ratenplan nennt die E-Mail die nächste Rate. Der Fristenkalender zeigt Mahnungen nur, wenn noch etwas offen ist.',
+    'Wiederherstellen einer Sicherung behält die jetzigen Passwörter.',
+    'Abgleich zwischen zwei Rechnern: Einsatzstunden werden geprüft und gebucht, Prüfhaken zurückgesetzt.',
+    'Handy-Ablesung: Gärten ohne Stromanschluss zeigen kein Stromfeld.',
+    'Ein Termin aus dem Papierkorb bringt seine eingetragenen Stunden mit; Beispieldaten überschreiben keine eigenen Einstellungen mehr.',
+    'Pflegeplan: Namen mit Umlauten werden nicht mehr abgelehnt. Jahresmeldung: Der Verbandsbeitrag zählt Schlussrechnungen nach einem Pächterwechsel nicht mehr mit.',
+    'Der Wartungs-Check hält das Programm nicht mehr an, während er den Datenordner und den USB-Stick prüft.',
+    'Belege und Dokumente werden erst gelöscht, wenn das Speichern geklappt hat; das Änderungsprotokoll der Barkasse nennt Beträge vorher und nachher.',
+    'Zählerstände: Bei Gärten ohne Strom wird die Eingabe jetzt gespeichert.',
+    'Übersicht, Kassenbericht und Kassenprüfung zeigen nach jeder Buchung sofort den neuen Kassenbestand.',
+    'Große Anzeige (A+): Menü, Dialoge und »Mehr« bleiben im Fenster, und Gärten lassen sich auf dem Lageplan genau verschieben. Mit »Gut lesbar« verdeckt die zweite Tabellenkopfzeile die erste nicht mehr.',
+    'Ein Doppelklick auf »Speichern« legt nichts mehr doppelt an – auch nicht, wenn beim ersten Versuch nur der Beleg oder das Foto gescheitert ist.',
+    'Zahlungen: Kommt nach einer Teilzahlung noch Geld, fragt das Programm, ob der Betrag dazukommt oder die neue Summe ist.',
+    'Zahlen mit Tausenderpunkt wie »1.234« gelten überall als eintausendzweihundertvierunddreißig, auch beim Import und in der Handy-Ablesung.',
+    'Die Suche über alle Rechnungen nimmt wieder mehr als einen Buchstaben an.',
+    'Einstellungen, Übersicht und Pächterwechsel arbeiten immer mit dem laufenden Jahr. Eingetippte Preise bleiben stehen, wenn du daneben einen Bereich ein- oder ausschaltest.',
+    'Wahl mit nur einem Namen: Die leere zweite Zeile stört nicht mehr, das Feld für Nein-Stimmen erscheint von selbst.',
+    'Gartenbegehung: »Zurück« und »Beenden« speichern den angezeigten Garten mit.',
+    'Gedruckte Tabellen zeigen gesetzte Haken, z. B. »Geprüft«.',
+    'Jahresabrechnung, Kassenbericht und Statistik: Ein Guthaben des Pächters zählt nicht mehr als Forderung, und Teilzahlungen stehen unter »bezahlt«.',
+    'Eine schon bezahlte Rechnung lässt sich nicht mehr durch ein Guthaben ersetzen – dafür gibt es die Gutschrift. Die E-Mail zu einer bezahlten Rechnung fordert nicht noch einmal zur Überweisung auf.',
+    'Lastschrift: Rechnungen mit Ratenplan werden nicht mehr auf einmal eingezogen. Fällt der Einzugstag am Monatsende auf ein Wochenende, zählt der Einzug trotzdem für den richtigen Monat. Eine Rücklastschrift landet auf der gültigen Rechnung.',
+    'Kontoauszug: Zwei gleiche Zahlungen am selben Tag werden beide übernommen; Dateien mit »S« und »H« statt Vorzeichen werden richtig gelesen.',
+    'Vorauszahlungen zählen nach einem Pächterwechsel erst ab dem Monat der Übergabe. Ein Tippfehler im Jahr der Übergabe wird gemeldet.',
+    'Der Anfangsbestand der Kasse darf im Minus sein. Der Haushaltsplan zeigt auch die sonstigen Einnahmen aus den Rechnungen.',
+    'Verträge: Beendete zählen nicht mehr zu den Jahreskosten, und die Vereinsakte nennt das nächste statt des ersten Vertragsendes.',
+    'Arbeitseinsatz: Stunden ausgeschiedener Pächter bleiben erhalten, wenn du die Liste noch einmal speicherst.',
+    'Einlesen aus Excel oder CSV: Leere Zellen verschieben keine Spalten mehr, unlesbare Beträge werden gemeldet, und eine Titelzeile über der Tabelle stört nicht.',
+    'Wird eine Sitzung verlegt, ziehen Protokoll und Beschlüsse mit um. Eigene Texte im Beschlussbuch bleiben beim Speichern des Protokolls stehen.',
+    'PDFs: Lange Vereinsnamen, Gartennummern und Zählernummern passen in Titel, Fußzeilen und Tabellen; Beschriftungen auf dem Lageplan bleiben auf dem Blatt.',
+    'Bilder mit durchsichtigen Stellen bekommen einen weißen statt schwarzen Hintergrund; gespiegelte Handyfotos stehen richtig herum.',
+    'Beispieldaten lassen sich nur laden, wenn wirklich noch nichts eingetragen ist. Beim Entfernen bleibt »Alles nur mit Anmeldung« eingeschaltet.',
+    'Der Papierkorb leert sich nach 30 Tagen auch dann, wenn ihn niemand öffnet.',
+    'Die Anleitung nennt die Knöpfe so, wie sie im Programm heißen. Online-Demo: Hartes Neuladen und mehrere offene Tabs klappen.',
+  ] },
   { version: '1.6.2', punkte: [
     'Sicherheit: gebaut mit Go 1.26.12, das fünf bekannte Lücken beim Datenaustausch und beim Hochladen von Dateien schließt.',
     'Ausgaben und Barkasse schlagen ein Datum im gewählten Jahr vor; liegt das Datum einer Ausgabe in einem anderen Jahr, fragt das Programm nach.',

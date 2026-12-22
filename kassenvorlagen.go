@@ -45,6 +45,7 @@ func (a *App) handleKassenVorlagenPut(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, bad("Der Betrag einer Vorlage muss eine Zahl ab 0 sein."))
 			return
 		}
+		v.Betrag = round2(v.Betrag)
 		if v.ID == "" {
 			v.ID = newID()
 		}
