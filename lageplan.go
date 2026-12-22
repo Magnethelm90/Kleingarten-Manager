@@ -56,15 +56,17 @@ func (a *App) handleGartenVergeben(w http.ResponseWriter, r *http.Request) {
 	if in.Seit == "" {
 		in.Seit = time.Now().Format("2006-01-02")
 	}
-	if _, err := parseDate(in.Seit); err != nil {
+	if d, err := parseDate(in.Seit); err != nil || d.Year() > time.Now().Year()+1 {
 		writeErr(w, bad("Das Datum der Übergabe ist ungültig"))
 		return
 	}
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
-	if p, belegt := a.st.belegteGaertenLocked()[in.Gartennr]; belegt {
-		writeErr(w, bad("Garten "+in.Gartennr+" ist an "+p.Name+" verpachtet. Für einen Wechsel bitte »Wechsel« beim Pächter benutzen"))
-		return
+	for nr, p := range a.st.belegteGaertenLocked() { // »a1« ist derselbe Garten wie »A1«
+		if strings.EqualFold(nr, in.Gartennr) {
+			writeErr(w, bad("Garten "+nr+" ist an "+p.Name+" verpachtet. Für einen Wechsel bitte »Wechsel« beim Pächter benutzen"))
+			return
+		}
 	}
 	wi := -1
 	for i := range a.st.d.Warteliste {
@@ -197,7 +199,7 @@ func buildLageplan(s Settings, lp lagePlan, mitNamen bool) ([]byte, error) {
 	pdf.SetFont("lib", "B", 16)
 	pdf.SetTextColor(mr, mg, mb)
 	pdf.SetXY(links, 11)
-	pdf.CellFormat(rechts-links, 8, "Lageplan – "+s.VereinName, "", 0, "L", false, 0, "")
+	pdf.CellFormat(rechts-links, 8, passendKleinStil(pdf, "B", "Lageplan – "+s.VereinName, rechts-links, 16, 9), "", 0, "L", false, 0, "")
 	pdf.SetFillColor(mr, mg, mb)
 	pdf.Rect(links, 21, rechts-links, 0.8, "F")
 	pdf.SetTextColor(0, 0, 0)
@@ -454,10 +456,25 @@ func zeichneLageplan(pdf *fpdf.Fpdf, s Settings, lp lagePlan, links, oben, recht
 		x, y := px(float64(o.X)), py(float64(o.Y))
 		zeichneObjekt(pdf, o.Art, x, y, radius)
 		if o.Bez != "" {
+			// rechts neben das Zeichen; reicht der Platz dort nicht, auf die Seite mit mehr Platz
+			platzR, platzL := rechts-x-radius-1.6, x-radius-1.6-links
 			pdf.SetFont("lib", "", 6.5)
-			pdf.SetTextColor(40, 40, 40)
-			pdf.SetXY(x+radius+0.6, y-1.6)
-			pdf.CellFormat(pdf.GetStringWidth(o.Bez)+1, 3.2, o.Bez, "", 0, "L", false, 0, "")
+			nachLinks := pdf.GetStringWidth(o.Bez) > platzR && platzL > platzR
+			platz := platzR
+			if nachLinks {
+				platz = platzL
+			}
+			if platz > 3 {
+				bez := passendKlein(pdf, o.Bez, platz, 6.5, 4)
+				breite := pdf.GetStringWidth(bez) + 1
+				bx := x + radius + 0.6
+				if nachLinks {
+					bx = x - radius - 0.6 - breite
+				}
+				pdf.SetTextColor(40, 40, 40)
+				pdf.SetXY(bx, y-1.6)
+				pdf.CellFormat(breite, 3.2, bez, "", 0, "L", false, 0, "")
+			}
 		}
 	}
 	pdf.SetTextColor(0, 0, 0)
@@ -466,15 +483,15 @@ func zeichneLageplan(pdf *fpdf.Fpdf, s Settings, lp lagePlan, links, oben, recht
 	if mitBild {
 		// Quellenvermerk
 		if k.Quelle != "" {
-			pdf.SetFont("lib", "", 6)
-			breite := pdf.GetStringWidth(k.Quelle) + 2
+			quelle := passendKlein(pdf, k.Quelle, px(maxX)-px(minX)-2, 6, 4)
+			breite := pdf.GetStringWidth(quelle) + 2
 			pdf.SetFillColor(255, 255, 255)
 			pdf.SetAlpha(0.8, "Normal")
 			pdf.Rect(px(maxX)-breite, oben+hoehe-3.2, breite, 3.2, "F")
 			pdf.SetAlpha(1, "Normal")
 			pdf.SetTextColor(60, 60, 60)
 			pdf.SetXY(px(maxX)-breite, oben+hoehe-3.2)
-			pdf.CellFormat(breite, 3.2, k.Quelle, "", 0, "C", false, 0, "")
+			pdf.CellFormat(breite, 3.2, quelle, "", 0, "C", false, 0, "")
 		}
 		pdf.SetTextColor(0, 0, 0)
 	}

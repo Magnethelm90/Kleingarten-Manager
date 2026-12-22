@@ -404,6 +404,27 @@ type laufVorschau struct {
 
 var monatsnamenKurz = []string{"Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"}
 
+// laufMonat: Monat, für den eine Vorauszahlung eingezogen wird (dessen erster Tag). Meist der Monat der Fälligkeit; fällt
+// der vereinbarte Tag aber am Monatsende auf ein Wochenende, wandert der Einzug in den nächsten Monat (28.02. → 02.03.).
+func (s *Store) laufMonat(faellig time.Time) time.Time {
+	monat := time.Date(faellig.Year(), faellig.Month(), 1, 0, 0, 0, 0, time.UTC)
+	vormonat := monateDazu(monat, -1)
+	if naechsterBankarbeitstag(vormonat.AddDate(0, 0, max(1, s.d.Sepa.Faelligkeitstag)-1)).Equal(faellig) {
+		return vormonat
+	}
+	return monat
+}
+
+// vorauszahlungEingezogenLocked: Gibt es für diesen Monat schon einen Lauf mit Vorauszahlungen?
+func (s *Store) vorauszahlungEingezogenLocked(monat time.Time) bool {
+	for _, l := range s.d.Lastschriften {
+		if f, err := parseDate(l.Faellig); err == nil && l.Art == "vorauszahlung" && s.laufMonat(f).Equal(monat) {
+			return true
+		}
+	}
+	return false
+}
+
 // laufPlanenLocked stellt die Posten eines Laufs zusammen, ohne etwas zu ändern. Der Aufrufer hält s.mu.
 func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVorschau, error) {
 	v := laufVorschau{Art: art, Faellig: faellig, Jahr: s.d.Settings.Jahr, Posten: []LastschriftPosten{}, Hinweise: []string{}}
@@ -446,11 +467,9 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 	}
 	switch art {
 	case "vorauszahlung":
-		monat := faellig[:7]
-		for _, l := range s.d.Lastschriften {
-			if l.Art == "vorauszahlung" && strings.HasPrefix(l.Faellig, monat) {
-				return v, bad(fmt.Sprintf("Für %s %d gibt es schon einen Lauf mit Vorauszahlungen", monatsnamen[f.Month()-1], f.Year()))
-			}
+		monat := s.laufMonat(f)
+		if s.vorauszahlungEingezogenLocked(monat) {
+			return v, bad(fmt.Sprintf("Für %s %d gibt es schon einen Lauf mit Vorauszahlungen", monatsnamen[monat.Month()-1], monat.Year()))
 		}
 		ausgestellt := map[string]bool{}
 		for _, r := range s.d.Rechnungen {
@@ -474,7 +493,7 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 			case ausgestellt[id]:
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Garten %s (%s): Jahresrechnung %d ist schon ausgestellt – Vorauszahlung erst wieder nach dem Jahreswechsel", p.Gartennr, p.Name, v.Jahr))
 			default:
-				v.Posten = append(v.Posten, posten(m, m.Monatsbetrag, fmt.Sprintf("Vorauszahlung %s %d Garten %s Mitglied %s", monatsnamenKurz[f.Month()-1], f.Year(), p.Gartennr, p.Mitgliedsnr), ""))
+				v.Posten = append(v.Posten, posten(m, m.Monatsbetrag, fmt.Sprintf("Vorauszahlung %s %d Garten %s Mitglied %s", monatsnamenKurz[monat.Month()-1], monat.Year(), p.Gartennr, p.Mitgliedsnr), ""))
 			}
 		}
 	case "rechnungen":

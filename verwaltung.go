@@ -271,7 +271,9 @@ func (a *App) handleVertraege(w http.ResponseWriter, r *http.Request) {
 	for _, v := range a.st.d.Vertraege {
 		x := v.ansicht(heute)
 		out = append(out, x)
-		summe += x.Jaehrlich
+		if x.LaeuftBis == "" || x.LaeuftBis >= heute.Format("2006-01-02") { // beendete Verträge kosten nichts mehr
+			summe += x.Jaehrlich
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Art != out[j].Art {
@@ -405,6 +407,9 @@ func (s *Store) haushaltIstLocked(jahr int) (map[string]float64, map[string]floa
 		"Wasser und Strom":             round2(k.Summen.KostenWasser + k.Summen.KostenEnergie),
 		"Spenden":                      round2(k.Spenden),
 	}
+	// alles Übrige aus den Rechnungen: Ersatz für fehlende Stunden, Versicherung, Grundsteuer, Auslagen, abzüglich
+	// der Vergütung für Mehrarbeit. So ergibt die Summe genau den berechneten Betrag (vor Abzug der Vorauszahlungen).
+	ein["Sonstige Einnahmen"] = round2(k.Summen.Gesamt + k.Abschlag - ein["Pacht"] - ein["Mitgliedsbeiträge und Umlage"] - ein["Wasser und Strom"])
 	aus := map[string]float64{}
 	for _, x := range k.AusgabenKategorie {
 		aus[x.Kategorie] = x.Summe

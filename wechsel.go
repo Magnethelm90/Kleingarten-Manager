@@ -101,7 +101,8 @@ func (a *App) handlePaechterwechsel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if _, err := parseDate(in.Datum); err != nil {
+	uebergabe, err := parseDate(in.Datum)
+	if err != nil {
 		writeErr(w, bad("Bitte das Datum der Übergabe eintragen"))
 		return
 	}
@@ -146,6 +147,10 @@ func (a *App) handlePaechterwechsel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jahr := d.Settings.Jahr
+	if spaetestens := max(jahr, time.Now().Year()) + 1; uebergabe.Year() < jahr-1 || uebergabe.Year() > spaetestens { // Tippfehler im Jahr
+		writeErr(w, bad(fmt.Sprintf("Bitte das Datum der Übergabe prüfen: Es muss zwischen %d und %d liegen", jahr-1, spaetestens)))
+		return
+	}
 	if a.st.validInvoiceLocked(jahr, alt.ID) != nil {
 		writeErr(w, bad(fmt.Sprintf("Für %s ist die Rechnung %d schon ausgestellt. Bitte zuerst den Jahreswechsel machen; "+
 			"die Schlussrechnung gehört dann ins neue Abrechnungsjahr.", alt.Name, jahr)))
@@ -165,7 +170,7 @@ func (a *App) handlePaechterwechsel(w http.ResponseWriter, r *http.Request) {
 	}
 	neu.Geloescht, neu.GeloeschtAm, neu.AusgeschiedenAm = false, "", ""
 	neu.OhneStrom = alt.OhneStrom // der Garten hat weiterhin (k)einen Stromanschluss
-	neu, err := cleanPaechter(neu)
+	neu, err = cleanPaechter(neu)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -538,7 +543,7 @@ func buildUebergabeprotokoll(s Settings, u Uebergabe, offen ...Mangel) ([]byte, 
 	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
 	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, s.VereinName+" · Übergabeprotokoll · erstellt mit dem Kleingarten-Manager", "", 0, "C", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, s.VereinName+" · Übergabeprotokoll · erstellt mit dem Kleingarten-Manager", rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 	return pdfBytes(pdf)
 }
 

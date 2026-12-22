@@ -47,10 +47,15 @@ func rechnungsMail(r *Rechnung) (betreff, text string) {
 	fmt.Fprintf(&b, "anbei erhalten Sie Ihre Jahresabrechnung %d (Rechnungs-Nr. %s) als PDF-Datei.\n\n", r.Jahr, r.Nummer)
 	switch g := r.Result.Gesamt; {
 	case g > 0:
+		offen := openAmount(r)
 		if len(r.Gutschriften) > 0 { // nach einer Gutschrift ist weniger zu zahlen als auf der Rechnung steht
 			fmt.Fprintf(&b, "Nach Abzug der Gutschrift beträgt der Rechnungsbetrag noch %s.\n", fmtEUR(zuZahlen(r)))
 		}
-		switch offen := openAmount(r); {
+		if offen <= 0.004 { // schon bezahlt oder durch Gutschrift ausgeglichen: nicht noch einmal zur Überweisung auffordern
+			b.WriteString("Der Betrag ist bereits ausgeglichen – bitte nichts überweisen.\n\n")
+			break
+		}
+		switch {
 		case len(r.Ratenplan) > 0: // vereinbarter Ratenplan: die nächste offene Rate, nicht das allgemeine Zahlungsziel
 			fmt.Fprintf(&b, "Wie vereinbart zahlen Sie in Raten; noch offen sind %s, die nächste Rate ist am %s fällig. Bitte auf folgendes Konto:\n", fmtEUR(offen), germanDate(faelligAm(r)))
 		case r.BezahltAm != "" && offen > 0.004:

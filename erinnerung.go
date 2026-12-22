@@ -132,7 +132,7 @@ func buildZaehlerAushang(s Settings, d erinnerungDaten, frist string) ([]byte, e
 	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
 	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), "", 0, "C", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 	return pdfBytes(pdf)
 }
 

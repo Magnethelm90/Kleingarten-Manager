@@ -294,9 +294,8 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 			y += 1.5
 			for _, o := range opt {
 				pdf.SetDrawColor(150, 150, 150)
-				pdf.SetFont("lib", "", 9.5)
 				pdf.SetXY(leftX, y)
-				pdf.CellFormat(46, 8, trim(o, 28), "1", 0, "L", false, 0, "")
+				pdf.CellFormat(46, 8, passendKlein(pdf, o, 44, 9.5, 6), "1", 0, "L", false, 0, "")
 				pdf.CellFormat(100, 8, "", "1", 0, "L", false, 0, "")
 				pdf.CellFormat(24, 8, "", "1", 0, "L", false, 0, "")
 				y += 8
@@ -311,7 +310,7 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 	default:
 		pdf.SetFont("lib", "", 9.5)
 		pdf.SetTextColor(90, 90, 90)
-		ueber := fmt.Sprintf("%d ausgefüllte Bögen", b.Rueckgabe)
+		ueber := mehrzahl(b.Rueckgabe, "ausgefüllter Bogen", "ausgefüllte Bögen")
 		if b.Datum != "" {
 			ueber += " · Stand " + germanDate(b.Datum)
 		}
@@ -333,9 +332,9 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 				if sum > 0 {
 					anteil = float64(z) / float64(sum)
 				}
-				pdf.SetFont("lib", "", 9.5)
 				pdf.SetXY(leftX, y)
-				pdf.CellFormat(50, 6, trim(o, 30), "", 0, "L", false, 0, "")
+				pdf.CellFormat(50, 6, passendKlein(pdf, o, 50, 9.5, 6), "", 0, "L", false, 0, "")
+				pdf.SetFont("lib", "", 9.5)
 				pdf.SetFillColor(mr, mg, mb)
 				pdf.Rect(leftX+52, y+1.2, 80*anteil, 3.6, "F")
 				pdf.SetDrawColor(200, 200, 200)
@@ -350,7 +349,7 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 				pdf.SetTextColor(0, 0, 0)
 			} else if sum < b.Rueckgabe {
 				pdf.SetTextColor(100, 100, 100)
-				text("", 8.5, 4.2, fmt.Sprintf("%d Bögen ohne Antwort auf diese Frage", b.Rueckgabe-sum))
+				text("", 8.5, 4.2, mehrzahl(b.Rueckgabe-sum, "Bogen", "Bögen")+" ohne Antwort auf diese Frage")
 				pdf.SetTextColor(0, 0, 0)
 			}
 			if f.Anmerkung != "" {

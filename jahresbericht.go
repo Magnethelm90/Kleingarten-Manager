@@ -144,8 +144,8 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 		pdf.SetFont("lib", "", 7.5)
 		pdf.SetTextColor(110, 110, 110)
 		pdf.SetXY(leftX, 287)
-		pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Jahresbericht %d · Stand %s · Seite %d von {nb}", s.VereinName, d.Jahr,
-			d.ErstelltAm.Format("02.01.2006"), pdf.PageNo()), "", 0, "C", false, 0, "")
+		pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Jahresbericht %d · Stand %s · Seite %d von {nb}", s.VereinName, d.Jahr,
+			d.ErstelltAm.Format("02.01.2006"), pdf.PageNo()), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
 	y := 0.0
@@ -425,7 +425,10 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 			if y+6.5 > 280 {
 				break // nur so viele Termine, wie noch auf die Seite passen
 			}
-			dt, _ := parseDate(t.Datum)
+			dt, err := parseDate(t.Datum)
+			if err != nil {
+				continue
+			}
 			pdf.SetFont("lib", "B", 10)
 			pdf.SetXY(leftX+2, y)
 			pdf.CellFormat(28, 6, wochentage[dt.Weekday()]+" "+dt.Format("02.01.2006"), "", 0, "L", false, 0, "")

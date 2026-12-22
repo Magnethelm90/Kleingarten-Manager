@@ -140,6 +140,7 @@ func (a *App) handleTerminUpdate(w http.ResponseWriter, r *http.Request) {
 		if a.st.d.Termine[i].ID == id {
 			in.ID = id
 			a.st.d.Termine[i] = in
+			a.st.sitzungDatumLocked(id, in.Datum)
 			sortiereTermine(a.st.d.Termine)
 			a.st.audit("Termin geändert: %s am %s", in.Titel, germanDate(in.Datum))
 			if err := a.st.saveLocked(); err != nil {
@@ -423,7 +424,7 @@ func buildJahresplan(s Settings, jahr int, ts []Termin) ([]byte, error) {
 	pdf.SetFont("lib", "", 7.5)
 	pdf.SetTextColor(110, 110, 110)
 	pdf.SetXY(leftX, 287)
-	pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), "", 0, "C", false, 0, "")
+	pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Stand %s", s.VereinName, time.Now().Format("02.01.2006")), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 	return pdfBytes(pdf)
 }
 

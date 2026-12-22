@@ -80,6 +80,7 @@ Schreibweise: **Menü › Reiter** = Fundstelle in der Oberfläche; `datei.go` =
 - SEPA-Fälligkeit nur an Bankarbeitstagen ohne TARGET2-Feiertage (`bankarbeitstag`, `ostersonntag` in `sepa_pdf.go`, `bankarbeitstag` in `web/verwaltung.js`); IBAN eines genutzten Mandats unveränderlich (`sepa.go`).
 - Wiederherstellen einer Sicherung behält Admin- und Prüfer-Passwort (`sicherung.go`); Dateien (Belege, Dokumente, Papierkorb) werden erst nach erfolgreichem Speichern gelöscht (`auswertung.go`, `gartenakte.go`, `papierkorb.go`); Wartungs-Check liest Ordner ohne Datensperre (`wartungStand` in `wartung.go`).
 - Jahresfristen (Amtszeit, Bescheid zur Gemeinnützigkeit, Warteliste) über `monateDazu`: vom 29.02. aus bis zum 28.02.; Bescheid gilt tagesgenau bis einschließlich zum Jahrestag (`spenden.go`).
+- Schutz beim Neu-Ausstellen (`ersetzenGesperrt` in `rechnungen.go`), Monat einer Vorauszahlungs-Lastschrift (`laufMonat` in `sepa.go`), Beispieldaten nur in leere Bestände (`datenbestandLeer` in `demo.go` prüft alle Felder von `Data`), Papierkorb räumt beim Start auf (`papierkorbBeimStart`), Protokoll und Beschlüsse folgen dem Termin (`sitzungDatumLocked` in `sitzung.go`). Regressionstests der zweiten Durchsicht: `zweite_pruefung_test.go`, `jahr_vergleich_test.go`, `sicherung_fremd_test.go`.
 
 ## Nicht bauen (abgelehnt)
 Luftbild/WMS, Gartenschild/Mitgliedsausweis, Tastenkürzel, Kautions-Feld.

@@ -72,7 +72,8 @@ func buildWartelistenBrief(s Settings, b Bewerber, art, garten, datum string) ([
 			wo = "der Garten " + garten
 		}
 		besichtigung := "Gern zeigen wir Ihnen den Garten bei einer Besichtigung. Bitte melden Sie sich beim Vorstand, dann vereinbaren wir einen Termin."
-		if b.BesichtigungAm != "" {
+		// nur ein kommender Termin für genau diesen Garten; ein alter oder der eines anderen Gartens wäre irreführend
+		if b.BesichtigungAm >= datum && b.BesichtigungAm != "" && (garten == "" || b.BesichtigungGarten == "" || strings.EqualFold(garten, b.BesichtigungGarten)) {
 			zeit := germanDate(b.BesichtigungAm)
 			if b.BesichtigungUm != "" {
 				zeit += " um " + b.BesichtigungUm + " Uhr"

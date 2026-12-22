@@ -347,7 +347,7 @@ func buildBegehungsliste(s Settings, l []begehungZeile) ([]byte, error) {
 		pdf.SetFont("lib", "B", 15)
 		pdf.SetTextColor(mr, mg, mb)
 		pdf.SetXY(left, 11)
-		pdf.CellFormat(right-left, 7, "Begehungsliste – "+s.VereinName, "", 0, "L", false, 0, "")
+		pdf.CellFormat(right-left, 7, passendKleinStil(pdf, "B", "Begehungsliste – "+s.VereinName, right-left, 15, 9), "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 		pdf.SetFont("lib", "", 10)
 		pdf.SetXY(left, 19)
@@ -367,7 +367,7 @@ func buildBegehungsliste(s Settings, l []begehungZeile) ([]byte, error) {
 		pdf.SetFont("lib", "", 7.5)
 		pdf.SetTextColor(90, 90, 90)
 		pdf.SetXY(left, 199)
-		pdf.CellFormat(right-left, 4, fmt.Sprintf("%s · Begehungsliste · Seite %d von {nb}", s.VereinName, pdf.PageNo()), "", 0, "R", false, 0, "")
+		pdf.CellFormat(right-left, 4, passendKlein(pdf, fmt.Sprintf("%s · Begehungsliste · Seite %d von {nb}", s.VereinName, pdf.PageNo()), right-left, 7.5, 5), "", 0, "R", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	}
 	seite()

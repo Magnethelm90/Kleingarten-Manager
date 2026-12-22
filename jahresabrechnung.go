@@ -33,21 +33,30 @@ func (a *App) jahresabrechnungPDF(r *http.Request) ([]byte, string, error) {
 	zeilen := make([][]string, 0, len(recs))
 	for i := range recs {
 		rec := &recs[i]
-		betrag := zuZahlen(rec)
+		// zuZahlen, paidAmount und openAmount sind Beträge ohne Vorzeichen: ein Guthaben des Pächters zählt negativ
+		vz, offenText, fertigText := 1.0, "offen", "bezahlt"
+		if rec.Result.Gesamt < 0 {
+			vz, offenText, fertigText = -1, "auszuzahlen", "ausgezahlt"
+		}
+		betrag := vz * zuZahlen(rec)
 		summe += betrag
-		status := "offen"
-		if rec.BezahltAm != "" && openAmount(rec) <= 0.004 {
-			status = "bezahlt"
-			bezahlt += betrag
-		} else {
-			offen += openAmount(rec)
+		bezahlt += vz * paidAmount(rec)
+		offen += vz * openAmount(rec)
+		status := offenText
+		switch o := openAmount(rec); {
+		case o <= 0.004 && rec.BezahltAm == "":
+			status = "ausgeglichen"
+		case o <= 0.004:
+			status = fertigText
+		case paidAmount(rec) > 0:
+			status = "teilweise"
 		}
 		zeilen = append(zeilen, []string{rec.Paechter.Gartennr, rec.Paechter.Name, rec.Nummer, fmtEUR(betrag), status})
 	}
 	titel := fmt.Sprintf("Jahresabrechnung %d", jahr)
 	pdf := neuesPDF(s, titel, false)
 	hinweis := fmt.Sprintf("%s. Zusammen %s berechnet, davon %s bezahlt und %s noch offen. Danach folgen alle Rechnungen, je Pächter eine Seite.",
-		mehrzahl(len(recs), "Rechnung", "Rechnungen"), fmtEUR(summe), fmtEUR(bezahlt), fmtEUR(offen))
+		mehrzahl(len(recs), "Rechnung", "Rechnungen"), fmtEUR(round2(summe)), fmtEUR(round2(bezahlt)), fmtEUR(round2(offen)))
 	pdfListe(pdf, s, titel, hinweis, []string{"Garten", "Name", "Rechnung", "Betrag", "Stand"}, []float64{20, 62, 38, 28, 22}, zeilen, 10)
 
 	for _, rec := range recs {

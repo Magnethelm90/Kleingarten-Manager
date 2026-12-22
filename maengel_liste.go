@@ -50,7 +50,7 @@ func (a *App) maengelListePDF(r *http.Request) ([]byte, string, error) {
 		if m.Frist != "" {
 			frist = germanDate(m.Frist)
 		}
-		behoben := "☐"
+		behoben := "□"
 		if m.ErledigtAm != "" {
 			behoben = germanDate(m.ErledigtAm)
 		}

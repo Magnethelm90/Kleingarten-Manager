@@ -37,7 +37,7 @@ func ibanGruppiert(iban string) string {
 	return b.String()
 }
 
-// naechsterBankarbeitstag verschiebt Samstag und Sonntag auf den Montag (Feiertage kennt das Programm nicht).
+// naechsterBankarbeitstag verschiebt Samstag und Sonntag auf den Montag und lässt Bankfeiertage aus (siehe bankarbeitstag).
 func naechsterBankarbeitstag(d time.Time) time.Time {
 	for !bankarbeitstag(d) {
 		d = d.AddDate(0, 0, 1)

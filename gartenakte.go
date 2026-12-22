@@ -398,7 +398,7 @@ func buildWertermittlung(s Settings, x Wertermittlung) ([]byte, error) {
 		pdf.SetFont("lib", "", 7.5)
 		pdf.SetTextColor(110, 110, 110)
 		pdf.SetXY(leftX, 287)
-		pdf.CellFormat(rightX-leftX, 4, fmt.Sprintf("%s · Wertermittlung Garten %s · Seite %d von {nb}", s.VereinName, x.Gartennr, pdf.PageNo()), "", 0, "C", false, 0, "")
+		pdf.CellFormat(rightX-leftX, 4, passendKlein(pdf, fmt.Sprintf("%s · Wertermittlung Garten %s · Seite %d von {nb}", s.VereinName, x.Gartennr, pdf.PageNo()), rightX-leftX, 7.5, 5), "", 0, "C", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
 	cols := []struct {

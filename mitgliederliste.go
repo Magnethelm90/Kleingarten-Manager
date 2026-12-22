@@ -52,25 +52,15 @@ func buildMitgliederliste(s Settings, ps []Paechter) ([]byte, error) {
 	stand := time.Now().Format("02.01.2006")
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-9)
-		pdf.SetFont("lib", "", 8)
 		pdf.SetTextColor(90, 90, 90)
-		pdf.CellFormat(right-left, 4, fmt.Sprintf("%s · Pächterliste, Stand %s · vertraulich – enthält personenbezogene Daten · Seite %d von {nb}", s.VereinName, stand, pdf.PageNo()), "", 0, "R", false, 0, "")
+		pdf.CellFormat(right-left, 4, passendKlein(pdf, fmt.Sprintf("%s · Pächterliste, Stand %s · vertraulich – enthält personenbezogene Daten · Seite %d von {nb}", s.VereinName, stand, pdf.PageNo()), right-left, 8, 5), "", 0, "R", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
-	fit := func(txt string, w float64) string {
-		r := []rune(txt)
-		for len(r) > 1 && pdf.GetStringWidth(string(r)) > w-2 {
-			r = r[:len(r)-1]
-			txt = string(r) + "…"
-		}
-		return txt
-	}
 	var y float64
 	kopf := func() {
 		pdf.AddPage()
-		pdf.SetFont("lib", "B", 15)
 		pdf.SetXY(left, 12)
-		pdf.CellFormat(right-left, 7, "Pächterliste – "+s.VereinName, "", 0, "L", false, 0, "")
+		pdf.CellFormat(right-left, 7, passendKleinStil(pdf, "B", "Pächterliste – "+s.VereinName, right-left, 15, 8), "", 0, "L", false, 0, "")
 		y = 24
 		pdf.SetFont("lib", "B", 9)
 		pdf.SetFillColor(230, 238, 232)
@@ -102,9 +92,8 @@ func buildMitgliederliste(s Settings, ps []Paechter) ([]byte, error) {
 		}
 		x := left
 		for i, c := range cells {
-			pdf.SetFont("lib", c.style, c.size)
 			pdf.SetXY(x, y)
-			pdf.CellFormat(cols[i].w, rowH, fit(strings.TrimSpace(c.txt), cols[i].w), "1", 0, c.align, false, 0, "")
+			pdf.CellFormat(cols[i].w, rowH, passendKleinStil(pdf, c.style, strings.TrimSpace(c.txt), cols[i].w-2, c.size, 6.5), "1", 0, c.align, false, 0, "")
 			x += cols[i].w
 		}
 		y += rowH

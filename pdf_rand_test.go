@@ -147,6 +147,27 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 			"email": fmt.Sprintf("p%d@example.org", i), "telefon": langerText(40)})
 	}
 
+	// die längste erlaubte Gartennummer, langer Vereinsname (Fuß- und Titelzeilen), beschrifteter Lageplan mit Quelle
+	muss("POST", "/api/admin/paechter", map[string]any{"mitgliedsnr": "9999-longnummer", "gartennr": "G" + strings.Repeat("7", 19), "name": langerText(100),
+		"strasse": langerText(100), "plzOrt": langerText(100), "gartengroesse": 300, "wasserzaehlerNr": langerText(40), "stromzaehlerNr": langerText(40)})
+	app.st.mu.Lock()
+	app.st.d.Settings.VereinName = langerText(120)
+	app.st.mu.Unlock()
+	if rec := doMultipart(h, "/api/admin/lageplan/bild", "plan.jpg", planBildTest(1600, 900)); rec.Code != 200 {
+		t.Fatalf("Lageplan-Bild: %d %s", rec.Code, rec.Body)
+	}
+	var objekte []map[string]any
+	for i := 0; i < 5; i++ {
+		objekte = append(objekte, map[string]any{"art": "wasserzaehler", "x": 100 + i*350, "y": 700 + i*40, "bez": langerText(60)})
+	}
+	app.st.mu.Lock()
+	karte := map[string]LagePos{}
+	for k, v := range app.st.d.Lageplan {
+		karte[k] = v
+	}
+	app.st.mu.Unlock()
+	muss("PUT", "/api/admin/lageplan", map[string]any{"positionen": karte, "karte": map[string]any{"massstab": 1, "deckkraft": 0.7, "quelle": langerText(200), "objekte": objekte}})
+
 	// weitere Bereiche mit langen Texten (Kasse, Spenden, Inventar, Ämter, Verträge, Kündigungen …)
 	tag := func(md string) string { return fmt.Sprintf("%d-%s", jahr, md) }
 	for i := 0; i < 3; i++ {

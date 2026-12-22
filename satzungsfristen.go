@@ -111,7 +111,7 @@ func (s *Store) kuendigungsfristAufgabeLocked(heute time.Time, add func(stufe, t
 	for g := range gaerten {
 		liste = append(liste, g)
 	}
-	sort.Strings(liste)
+	sort.Slice(liste, func(i, j int) bool { return naturalLess(liste[i], liste[j]) })
 	wer := "Garten " + liste[0]
 	if len(liste) > 1 {
 		wer = "Gärten " + strings.Join(liste, ", ")

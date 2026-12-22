@@ -50,7 +50,7 @@ type uebergabeDaten struct {
 }
 
 // uebergabeVerwaltungLocked trägt Ämter, Verträge und Beschlüsse für die Akte zusammen.
-func (s *Store) uebergabeVerwaltungLocked(d *uebergabeDaten) {
+func (s *Store) uebergabeVerwaltungLocked(d *uebergabeDaten, heute time.Time) {
 	for _, a := range s.d.Aemter {
 		if a.Ehemalig {
 			continue
@@ -62,12 +62,16 @@ func (s *Store) uebergabeVerwaltungLocked(d *uebergabeDaten) {
 		d.Aemter = append(d.Aemter, [2]string{a.Amt, angabe + ")"})
 	}
 	for _, v := range s.d.Vertraege {
-		if v.Gekuendigt != "" {
-			continue
+		x := v.ansicht(heute) // mit den Verlängerungen: »läuft bis« ist das nächste Ende, nicht das erste
+		if x.LaeuftBis != "" && x.LaeuftBis < heute.Format("2006-01-02") || x.LaeuftBis == "" && v.Gekuendigt != "" {
+			continue // beendet
 		}
 		angabe := v.Partner
-		if v.Ende != "" {
-			angabe += " · läuft bis " + germanDate(v.Ende)
+		switch {
+		case v.Gekuendigt != "":
+			angabe += " · gekündigt, endet am " + germanDate(x.LaeuftBis)
+		case x.LaeuftBis != "":
+			angabe += " · läuft bis " + germanDate(x.LaeuftBis)
 		}
 		d.Vertraege = append(d.Vertraege, [2]string{v.Bezeichnung, strings.TrimSpace(strings.TrimPrefix(angabe, " · "))})
 	}
@@ -92,7 +96,7 @@ func (s *Store) uebergabeLocked(heute time.Time) uebergabeDaten {
 		}
 	}
 	d.Gaerten = len(s.belegteGaertenLocked())
-	s.uebergabeVerwaltungLocked(&d)
+	s.uebergabeVerwaltungLocked(&d, heute)
 	for k := range s.d.Jahre {
 		if y, err := strconv.Atoi(k); err == nil {
 			d.Jahre = append(d.Jahre, y)

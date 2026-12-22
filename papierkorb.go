@@ -40,20 +40,15 @@ func (s *Store) papierkorbLegeLocked(art, titel, paechterID string, v any) strin
 	id := newID()
 	s.d.Papierkorb = append(s.d.Papierkorb, PapierkorbEintrag{ID: id, Art: art, Titel: titel,
 		GeloeschtAm: time.Now().Format("2006-01-02"), PaechterID: paechterID, Daten: raw})
-	if n := len(s.d.Papierkorb); n > papierkorbMax {
-		weg := append([]PapierkorbEintrag(nil), s.d.Papierkorb[:n-papierkorbMax]...)
-		s.d.Papierkorb = append([]PapierkorbEintrag(nil), s.d.Papierkorb[n-papierkorbMax:]...)
-		s.papierkorbDateienEntfernenLocked(weg) // die ältesten fallen heraus: ihre Dateien auch
-	}
-	return id
+	return id // zu viele oder zu alte Einträge räumt papierkorbAufraeumenLocked weg (Dateien erst nach dem Speichern)
 }
 
-// papierkorbAufraeumenLocked entfernt, was länger als 30 Tage liegt, und speichert. Liefert true, wenn etwas entfernt wurde.
+// papierkorbAufraeumenLocked entfernt, was länger als 30 Tage liegt, dazu die ältesten über papierkorbMax, und speichert. Liefert true, wenn etwas entfernt wurde.
 func (s *Store) papierkorbAufraeumenLocked(heute time.Time) bool {
 	grenze := heute.AddDate(0, 0, -papierkorbTage).Format("2006-01-02")
 	var neu, weg []PapierkorbEintrag
-	for _, e := range s.d.Papierkorb {
-		if e.GeloeschtAm >= grenze {
+	for i, e := range s.d.Papierkorb {
+		if e.GeloeschtAm >= grenze && i >= len(s.d.Papierkorb)-papierkorbMax {
 			neu = append(neu, e)
 		} else {
 			weg = append(weg, e)
@@ -68,6 +63,13 @@ func (s *Store) papierkorbAufraeumenLocked(heute time.Time) bool {
 		s.papierkorbDateienEntfernenLocked(weg)
 	}
 	return true
+}
+
+// papierkorbBeimStart räumt beim Programmstart auf: Die 30 Tage gelten auch, wenn niemand den Papierkorb öffnet.
+func (s *Store) papierkorbBeimStart() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.papierkorbAufraeumenLocked(time.Now())
 }
 
 // papierkorbDateienEntfernenLocked löscht die Dateien endgültig entfernter Einträge: Belege gelöschter Ausgaben

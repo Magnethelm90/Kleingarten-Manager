@@ -86,11 +86,9 @@ func (a *App) aushangPDF(r *http.Request) ([]byte, string, error) {
 			break
 		}
 	}
-	pdf.SetFont("lib", "", ts)
-	pdf.SetXY(leftX, y)
-	pdf.MultiCell(breite, ts*0.5, text, "", "L", false)
-	y = pdf.GetY() + 8
-	if zusatz != "" && y < 270 {
+	// sehr viele Zeilen passen auch klein nicht auf ein Blatt: dann geht es auf dem nächsten weiter
+	y = fliesstext(pdf, y, leftX, breite, ts*0.5, "", ts, text, y+max(platz, ts*0.5), neueSeiteOben(pdf)) + 8
+	if zusatz != "" {
 		pdf.SetFont("lib", "", 12)
 		pdf.SetTextColor(70, 70, 70)
 		pdf.SetXY(leftX, y)
@@ -99,7 +97,7 @@ func (a *App) aushangPDF(r *http.Request) ([]byte, string, error) {
 	pdf.SetTextColor(0, 0, 0)
 	pdf.SetFont("lib", "", 11)
 	pdf.SetXY(leftX, 272)
-	pdf.CellFormat(breite, 6, "Der Vorstand · "+s.VereinName, "", 0, "R", false, 0, "")
+	pdf.CellFormat(breite, 6, passendKlein(pdf, "Der Vorstand · "+s.VereinName, breite, 11, 7), "", 0, "R", false, 0, "")
 	out, err := pdfBytes(pdf)
 	return out, safeName("Aushang_"+titel, 80) + ".pdf", err
 }

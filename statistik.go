@@ -10,7 +10,7 @@ import (
 
 type zahlungsmoral struct {
 	Jahr    int     `json:"jahr"`
-	Anzahl  int     `json:"anzahl"`  // gültige Rechnungen
+	Anzahl  int     `json:"anzahl"`  // gültige Rechnungen, auf die etwas zu zahlen ist
 	Bezahlt int     `json:"bezahlt"` // davon vollständig bezahlt
 	Quote   float64 `json:"quote"`   // Prozent bezahlt
 	Tage    float64 `json:"tage"`    // durchschnittliche Tage von Ausstellung bis Zahlung (nur bezahlte), 0 = keine Angabe
@@ -27,7 +27,7 @@ func (s *Store) statistikLocked() statistikErgebnis {
 	summeTage := map[int]float64{}
 	nTage := map[int]int{}
 	for _, r := range s.d.Rechnungen {
-		if r.Status != statusGueltig {
+		if r.Status != statusGueltig || r.Result.Gesamt <= 0 || zuZahlen(r) <= 0.004 { // Guthaben und voll gutgeschriebene: hier zahlt der Pächter nichts
 			continue
 		}
 		z := nach[r.Jahr]

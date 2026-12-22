@@ -115,6 +115,11 @@ func desktopMain() {
 		fail(err.Error())
 	}
 	if *resetAdmin {
+		// läuft das Programm noch, würde es das alte Passwort beim nächsten Speichern zurückschreiben
+		if err := st.sperreHolen(time.Now()); err != nil {
+			fail(err.Error())
+		}
+		defer st.sperreFreigeben()
 		st.mu.Lock()
 		st.d.Admin = AdminAuth{}
 		err := st.saveLocked()
@@ -147,6 +152,7 @@ func desktopMain() {
 	if sub0, err := fs.Sub(webFS, "web"); err == nil {
 		st.selbsttestNachUpdate(sub0)
 	}
+	st.papierkorbBeimStart()
 	go st.probeAutomatisch()
 
 	sub, err := fs.Sub(webFS, "web")

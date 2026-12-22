@@ -225,6 +225,9 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			s.d.Termine = append(s.d.Termine, t)
 		}
 	}
+	if anwenden && nT > 0 {
+		sortiereTermine(s.d.Termine)
+	}
 	zeile("Termine", nT, dT)
 
 	// Beschlüsse (Nummer wird bei Kollision neu vergeben)
@@ -307,6 +310,9 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 			dS++
 			continue
 		}
+		if x.Bereinigt { // dort nach Ablauf der Frist ohne Personenbezug: hier käme sie als namenlose offene Spende an
+			continue
+		}
 		// Spenden eines Pächters, der hier nicht (mehr) existiert, z. B. nach Löschung auf Wunsch: nicht übernehmen
 		if x.PaechterID != "" && !aktivePaechterIDs[x.PaechterID] {
 			continue
@@ -314,6 +320,9 @@ func (s *Store) abgleichLocked(in abgleichDatei, anwenden bool) abgleichErgebnis
 		id, pid, bestaetigt := x.ID, x.PaechterID, x.BestaetigtAm
 		if x, err = cleanSpende(x); err != nil {
 			continue
+		}
+		if !gueltigesDatum(bestaetigt, true) {
+			bestaetigt = ""
 		}
 		x.ID, x.PaechterID, x.BestaetigtAm, x.Bereinigt = id, pid, bestaetigt, false
 		if j := s.d.Jahre[yearKey(x.Jahr)]; j == nil || j.Abgeschlossen {

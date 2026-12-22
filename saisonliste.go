@@ -45,7 +45,7 @@ func (a *App) saisonlistePDF(r *http.Request) ([]byte, string, error) {
 	breiten := []float64{16, 48, 34, 18, 22, 28, 91}
 	zeilen := make([][]string, 0, len(l))
 	for _, p := range l {
-		zeilen = append(zeilen, []string{p.Gartennr, p.Name, p.WasserzaehlerNr, "☐", "", "", ""})
+		zeilen = append(zeilen, []string{p.Gartennr, p.Name, p.WasserzaehlerNr, "□", "", "", ""})
 	}
 	pdfListe(pdf, s, titel, v.Hinweis, kopf, breiten, zeilen, 9.5)
 	out, err := pdfBytes(pdf)

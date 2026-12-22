@@ -221,7 +221,7 @@ func (s *Store) aemterAufgabenLocked(heute time.Time, add func(stufe, titel, tex
 			}
 		}
 		if x.Checkliste != nil && len(x.Checkliste) < len(amtsWechselPunkte) && tageBis(heute, x.Seit) >= -180 {
-			add("info", fmt.Sprintf("Amtsübergabe %s: %d Punkte offen", x.Amt, len(amtsWechselPunkte)-len(x.Checkliste)), "Bankvollmacht, Vereinsregister, Schlüssel und Zugänge – die Checkliste zeigt, was noch fehlt.", "admin:verwaltung:aemter", "Checkliste")
+			add("info", fmt.Sprintf("Amtsübergabe %s: %s offen", x.Amt, mehrzahl(len(amtsWechselPunkte)-len(x.Checkliste), "Punkt", "Punkte")), "Bankvollmacht, Vereinsregister, Schlüssel und Zugänge – die Checkliste zeigt, was noch fehlt.", "admin:verwaltung:aemter", "Checkliste")
 		}
 	}
 }

@@ -112,8 +112,9 @@ func buildPachtvertrag(d pachtvertragDaten) ([]byte, error) {
 	pdf.SetXY(leftX, y)
 	pdf.CellFormat(rightX-leftX, 8, "Unterpachtvertrag über einen Kleingarten", "", 0, "C", false, 0, "")
 	y += 13
-	absatz(fmt.Sprintf("Zwischen dem %s, %s, vertreten durch den Vorstand – im Folgenden »Verein« –\n\nund\n\n%s %s, %s, %s (Mitgliedsnummer %s) – im Folgenden »Pächter« –\n\nwird folgender Vertrag geschlossen:",
-		s.VereinName, s.Ort, p.Anrede, p.Name, p.Strasse, p.PLZOrt, p.Mitgliedsnr))
+	paechter := strings.Join(nonEmpty(strings.Join(nonEmpty(p.Anrede, p.Name), " "), p.Strasse, p.PLZOrt), ", ") // fehlt eine Angabe: keine leeren Kommas
+	absatz(fmt.Sprintf("Zwischen dem %s, vertreten durch den Vorstand – im Folgenden »Verein« –\n\nund\n\n%s (Mitgliedsnummer %s) – im Folgenden »Pächter« –\n\nwird folgender Vertrag geschlossen:",
+		strings.Join(nonEmpty(s.VereinName, s.Ort), ", "), paechter, p.Mitgliedsnr))
 	n := 0
 	para := func(t string) string { n++; return fmt.Sprintf("§ %d %s", n, t) }
 	titel(para("Pachtgegenstand"))
@@ -129,7 +130,14 @@ func buildPachtvertrag(d pachtvertragDaten) ([]byte, error) {
 	if s.Pflichtstunden > 0 {
 		kosten += fmt.Sprintf(" Der Pächter leistet %s Stunden Gemeinschaftsarbeit im Jahr; für jede fehlende Stunde werden %s berechnet.", fmtFlex(s.Pflichtstunden), fmtPreis(s.NachzahlungJeStd))
 	}
-	kosten += fmt.Sprintf(" Der Verein stellt jährlich eine Rechnung; der Betrag ist bis zum genannten Termin auf das Konto %s (%s) zu zahlen. Änderungen der Beträge beschließt die Mitgliederversammlung.", s.IBAN, s.BankName)
+	konto := "das Konto des Vereins"
+	if s.IBAN != "" {
+		konto = "das Konto " + s.IBAN
+		if s.BankName != "" {
+			konto += " (" + s.BankName + ")"
+		}
+	}
+	kosten += " Der Verein stellt jährlich eine Rechnung; der Betrag ist bis zum genannten Termin auf " + konto + " zu zahlen. Änderungen der Beträge beschließt die Mitgliederversammlung."
 	absatz(kosten)
 	// Vereinsbestimmungen: Zeilen mit »§« sind Überschriften
 	var block []string

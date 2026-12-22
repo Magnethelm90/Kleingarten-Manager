@@ -146,7 +146,6 @@ func (a *App) handleDruckPostVermerken(w http.ResponseWriter, r *http.Request) {
 	a.speichernUndAntworten(w, map[string]int{"vermerkt": n})
 }
 
-// handleDruckPost liefert alle Postversand-Rechnungen eines Jahres als eine PDF-Datei zum Ausdrucken.
 // druckDateiname: »…_Postversand.pdf« nur, wenn auch nur die Rechnungen mit Postversand darin sind.
 func druckDateiname(r *http.Request, year int) string {
 	if r.URL.Query().Get("versand") == "alle" {
@@ -155,6 +154,7 @@ func druckDateiname(r *http.Request, year int) string {
 	return fmt.Sprintf("Rechnungen_%d_Postversand.pdf", year)
 }
 
+// handleDruckPost liefert alle Postversand-Rechnungen eines Jahres als eine PDF-Datei zum Ausdrucken.
 func (a *App) handleDruckPost(w http.ResponseWriter, r *http.Request) {
 	pdf, year, _, err := a.druckPDF(r)
 	if err != nil {

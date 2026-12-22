@@ -173,7 +173,8 @@ func ehrenamtSeite(pdf *fpdf.Fpdf, s Settings, n ehrenamtNachweis, heute string)
 			neueSeite()
 			pdf.SetXY(leftX, y)
 			pdf.CellFormat(28, 5.5, germanDate(e.Datum), "", 0, "L", false, 0, "")
-			pdf.CellFormat(rightX-leftX-28-30, 5.5, e.Titel, "", 0, "L", false, 0, "")
+			pdf.CellFormat(rightX-leftX-28-30, 5.5, passendKlein(pdf, e.Titel, rightX-leftX-28-32, 10, 6.5), "", 0, "L", false, 0, "")
+			pdf.SetFont("lib", "", 10)
 			pdf.CellFormat(30, 5.5, stundenText(e.Stunden)+" Std.", "", 0, "R", false, 0, "")
 			y += 5.5
 		}
@@ -208,7 +209,8 @@ func ehrenamtSeite(pdf *fpdf.Fpdf, s Settings, n ehrenamtNachweis, heute string)
 				zeit = germanDate(a.Seit) + " bis " + germanDate(a.Bis)
 			}
 			pdf.SetXY(leftX, y)
-			pdf.CellFormat(70, 5.5, a.Amt, "", 0, "L", false, 0, "")
+			pdf.CellFormat(70, 5.5, passendKlein(pdf, a.Amt, 68, 10, 6.5), "", 0, "L", false, 0, "")
+			pdf.SetFont("lib", "", 10)
 			pdf.CellFormat(rightX-leftX-70, 5.5, zeit, "", 0, "L", false, 0, "")
 			y += 5.5
 		}

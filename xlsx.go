@@ -305,7 +305,7 @@ func readXLSX(data []byte, preferSheet string) ([][]string, error) {
 	d := xml.NewDecoder(bytes.NewReader(sb))
 	var rows [][]string
 	var rowMap map[int]string
-	var cellCol int
+	cellCol, letzteSpalte := 0, -1
 	var cellType string
 	var inV, inIS bool
 	var val strings.Builder
@@ -324,6 +324,7 @@ func readXLSX(data []byte, preferSheet string) ([][]string, error) {
 		rowMap = nil
 	}
 	rowCount := 0
+	const maxZeilen = 20000
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -336,12 +337,23 @@ func readXLSX(data []byte, preferSheet string) ([][]string, error) {
 				rowMap = map[int]string{}
 				maxCol = 0
 				rowCount++
-				if rowCount > 20000 {
+				if rowCount > maxZeilen {
 					return nil, errors.New("Tabelle hat zu viele Zeilen")
+				}
+				letzteSpalte = -1
+				// Excel lässt leere Zeilen weg: auffüllen, damit »Zeile 12« in den Meldungen auch dort Zeile 12 ist
+				for _, a := range t.Attr {
+					if a.Name.Local == "r" {
+						if nr, err := strconv.Atoi(a.Value); err == nil && nr <= maxZeilen {
+							for len(rows) < nr-1 {
+								rows = append(rows, []string{""})
+							}
+						}
+					}
 				}
 			case "c":
 				cellType = ""
-				cellCol = len(rowMap)
+				cellCol = letzteSpalte + 1 // ohne Angabe: die nächste Spalte, auch nach leeren Zellen
 				for _, a := range t.Attr {
 					switch a.Name.Local {
 					case "r":
@@ -350,6 +362,7 @@ func readXLSX(data []byte, preferSheet string) ([][]string, error) {
 						cellType = a.Value
 					}
 				}
+				letzteSpalte = cellCol
 				val.Reset()
 			case "v":
 				inV = true

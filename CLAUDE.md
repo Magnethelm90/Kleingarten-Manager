@@ -24,7 +24,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - PDF mit fpdf: `neuesPDF`, `zeichneKopf`, `briefAnfang`, `briefText`; **immer mit `pdfBytes(pdf)` beenden**. Schrift »lib« hat keinen Kursivschnitt; nur Zeichen bis U+FFFF (`trim()`/`texteBereinigen` entfernen Emoji).
 - Frontend: klassische Skripte mit **einem gemeinsamen globalen Scope** (Reihenfolge in `web/index.html`): `app.js`, `uebersicht`, `zaehlerstaende`, `lageplan`, `zahlungen`, `verwaltung`, `admin`, `paechter`, `termine`, `anleitung`, `start`, `tabellen`. Neue Seiten in die passende Datei, neue Dateien in `index.html` eintragen. Helfer: `h()`, `modal`, `breiterDialog`, `api`, `leer`, `confirmBox`, `klappKarte`, `reiterKopf/reiterLeiste`, `druckKnopf`, `anz(n, eins, viele)`, `feldFehler`, `geloeschtToast`, `navGeh`, `seiteZurueck`.
 - 3D-Lageplan `web/lageplan3d.js` (three.js 0.170.0 lokal, `web/vendor/three/`). Bilder: SVG in `web/bilder/` (Kopien in `docs/bilder/`). Projektseite `docs/index.html`.
-- Demo-Daten in `demo.go`, `datenbestandLeer` mitpflegen. `defaultSettings`/`newData` **nicht ändern** (Testbasis).
+- Demo-Daten in `demo.go` mitpflegen; `datenbestandLeer` prüft alle Felder von `Data` außer der Liste `nichtEingegeben` (neue Merker dort eintragen). `defaultSettings`/`newData` **nicht ändern** (Testbasis).
 
 ## Arbeitsweise mit dem Nutzer
 - Deutsch, knapp. Programmtexte per **»du«**, in einfachen Worten, keine Emoji in der Oberfläche.
@@ -71,4 +71,8 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Zufallstest `TestApiZufall` aus dem Projektordner starten (er liest die Routen aus `api.go`).
 - Online-Demo (`demo/`, `start_wasm.go`): `main()` steht in `start_desktop.go`; nichts darf das Programm beenden (`programmBeenden`). Neue absolute Adressen in `web/*.js` (außer `/api/`, `/bilder/`) lässt `scripts/demo-bauen.sh` abbrechen – dort ergänzen oder relativ schreiben. Dateizugriffe laufen in der Demo über `demo/demo-fs.js`: nur absolute Pfade unter dem Datenordner.
 - Schreibt ein Test in ein Datenverzeichnis: immer `mktemp -d`, nie alte Ordner im Scratchpad (veraltete Daten, Mehrplatz-Sperre).
+- `zuZahlen`, `paidAmount`, `openAmount` sind immer positiv, auch bei Guthaben: das Vorzeichen kommt aus `Result.Gesamt`.
+- Eingefrorene Pächterlisten abgeschlossener Jahre enthalten auch Einträge aus dem Papierkorb: über `viewLocked`/`aktivePaechter` lesen. Verweise auf ersetzte Rechnungen (Lastschrift, Zahlung) auf die gültige umlenken.
+- PNG vor dem Umwandeln in JPEG auf Weiß legen (`draw.Over`), sonst werden durchsichtige Stellen schwarz.
+- Titel und Fußzeilen mit Vereinsname, Gartennummer oder Zählernummer immer über `passendKlein`/`passendKleinStil` (bis 120, 20 und 40 Zeichen).
 - Nach einem Squash-Merge ist der alte Branch überholt: nicht force-pushen (wird abgelehnt), sondern `origin/<branch>` per Merge einbringen.

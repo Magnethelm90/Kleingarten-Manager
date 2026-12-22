@@ -1280,7 +1280,7 @@ function adminKassenbericht(pruefMode) {
   const anfInput = h('input', { type: 'text', inputmode: 'decimal', value: numIn(k.anfangsbestand), style: 'width:140px', autocomplete: 'off' });
   const saveAnfang = async () => {
     const v = parseNum(anfInput.value);
-    if (v === null || Number.isNaN(v) || v < 0) { toast('Bitte eine Zahl ab 0 eingeben.', 'err'); return; }
+    if (v === null || Number.isNaN(v)) { toast('Bitte eine Zahl eingeben.', 'err'); return; }
     try { S.kasse = await api('PUT', `/api/admin/anfangsbestand?year=${S.kasseYear}`, { betrag: v }); S.kasseVerlauf = null; S.pruefung = null; S.dashKasse = null; toast('Gespeichert', 'ok'); render(); } catch (e) { handleErr(e); }
   };
 
@@ -1524,7 +1524,7 @@ function adminData() {
     previewBox.append(h('div', null,
       h('h3', null, `Vorschau: ${pv.rows.length} Zeilen gefunden`),
       (pv.warnings || []).length ? h('div', { class: 'banner warn' }, h('ul', { class: 'plain', style: 'margin:0' }, pv.warnings.map((w) => h('li', null, w)))) : null,
-      h('p', { class: 'hint' }, 'Erkannte Spalten: ', (pv.rows[0].felder || []).join(', ') || 'nur Mitgliedsnr. und Name',
+      h('p', { class: 'hint' }, 'Erkannte Spalten: ', [...new Set(pv.rows.flatMap((r) => r.felder || []))].join(', ') || 'nur Mitgliedsnr. und Name',
         '. Bereits vorhandene Pächter (gleiche Mitgliedsnummer) werden aktualisiert, alle anderen neu angelegt. Angaben, die in der Datei fehlen, bleiben unverändert.'),
       h('div', { class: 'tablewrap', style: 'max-height:360px' }, h('table', null,
         h('thead', null, h('tr', null, ['', 'Aktion', 'Mitgl.-Nr.', 'Name', 'Anschrift', 'Größe', 'Zählerstände', 'Hinweis'].map((x) => h('th', null, x)))), tb)),

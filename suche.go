@@ -116,7 +116,11 @@ func (s *Store) sucheLocked(q string) []sucheTreffer {
 			return out
 		}
 	}
-	for _, j := range s.d.Jahre {
+	for _, jahr := range s.years() { // neueste zuerst; die Karte selbst hätte jedes Mal eine andere Reihenfolge
+		j := s.d.Jahre[yearKey(jahr)]
+		if j == nil {
+			continue
+		}
 		for _, a := range j.Ausgaben {
 			if passt(a.Beschreibung, a.Kategorie) && add(sucheTreffer{Art: "Ausgabe", Titel: a.Beschreibung, Text: germanDate(a.Datum) + " · " + fmtEUR(a.Betrag), Ziel: "admin:kassenbericht"}) {
 				return out

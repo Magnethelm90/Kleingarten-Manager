@@ -205,7 +205,8 @@ func verkleinern(src image.Image, maxKante int) (image.Image, float64) {
 	w, h := b.Dx(), b.Dy()
 	faktor := math.Max(float64(w), float64(h)) / float64(maxKante)
 	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Src)
+	draw.Draw(rgba, rgba.Bounds(), image.White, image.Point{}, draw.Src) // durchsichtige Stellen (PNG) weiß statt schwarz
+	draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Over)
 	if faktor <= 1 {
 		return rgba, 1
 	}

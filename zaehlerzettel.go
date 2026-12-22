@@ -80,10 +80,9 @@ func buildZaehlerzettel(s Settings, year int, frist string, rows []ablesezeile) 
 		pdf.SetDrawColor(0, 0, 0)
 		pdf.SetTextColor(0, 0, 0)
 		y := oben + 12
-		pdf.SetFont("lib", "B", 14)
 		pdf.SetTextColor(mr, mg, mb)
 		pdf.SetXY(links, y)
-		pdf.CellFormat(breite*0.62, 7, fmt.Sprintf("Zählerstände %d – Garten %s", year, leer(z.Gartennr)), "", 0, "L", false, 0, "")
+		pdf.CellFormat(breite*0.62, 7, passendKleinStil(pdf, "B", fmt.Sprintf("Zählerstände %d – Garten %s", year, leer(z.Gartennr)), breite*0.62-2, 14, 8), "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 		pdf.SetFont("lib", "", 9)
 		pdf.SetXY(links+breite*0.62, y)
@@ -115,13 +114,12 @@ func buildZaehlerzettel(s Settings, year int, frist string, rows []ablesezeile) 
 		for _, zeile := range zeilen {
 			x = links
 			for k, sp := range spalten {
-				pdf.SetFont("lib", map[bool]string{true: "B", false: ""}[k == 0], 10)
 				pdf.SetXY(x, y)
 				align := "L"
 				if k == 2 {
 					align = "R"
 				}
-				pdf.CellFormat(sp.w, 11, zeile[k], "1", 0, align, false, 0, "")
+				pdf.CellFormat(sp.w, 11, passendKleinStil(pdf, map[bool]string{true: "B", false: ""}[k == 0], zeile[k], sp.w-2, 10, 6), "1", 0, align, false, 0, "")
 				x += sp.w
 			}
 			y += 11
