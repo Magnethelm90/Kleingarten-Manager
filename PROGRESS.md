@@ -1,6 +1,6 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 22.12.2026 · Version 1.6.3 (noch kein Release; veröffentlicht ist `v1.6.2`) · Branch `claude/github-improvements-pi59o5`
+Stand: 22.12.2026 · Version 1.6.3 (Release `v1.6.3` veröffentlicht, Stand `main` 9a80369) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
 - Vier vom Nutzer freigegebene Änderungen und Version 1.6.3. Abgeschlossen.
@@ -36,9 +36,8 @@ Stand: 22.12.2026 · Version 1.6.3 (noch kein Release; veröffentlicht ist `v1.6
   - `pdf_woerter_test.go` läuft nur mit `pdftotext`; einzelne Zeichen sind von der Überdeckungsprüfung ausgenommen.
   - Der Lageplan ist am Handy breiter als der Bildschirm (gewollt).
   - Nach gescheitertem Speichern kann eine neu geschriebene Datei als Waise liegen bleiben.
-  - Der macOS-Bau läuft nur bei Pull Requests und Releases; er ließ sich hier nicht prüfen.
+  - Der macOS-Bau läuft nur bei Pull Requests und Releases. Findet GitHub keinen freien Mac-Rechner, bricht der Lauf nach 15 Minuten ohne einen Schritt ab: `gh api -X POST repos/…/actions/runs/<id>/rerun-failed-jobs`.
   - Tags und Releases kann die Sitzung nicht anlegen (403).
 
 ## Nächster Schritt
-- Der Nutzer legt auf GitHub den Release `v1.6.3` an (vorher auf Wunsch nach `main` übernehmen).
-- Danach: Bau der Mac-App im Release-Lauf ansehen.
+- Nichts offen. Neue Wünsche oder Rückmeldungen aus dem Verein abwarten.
