@@ -980,9 +980,11 @@ function bankarbeitstag(d) {
   const diff = tagNr(d) - tagNr(o);
   return diff !== -2 && diff !== 1;
 }
-function sepaFaelligVorschlag(art, tag) {
+function sepaFaelligVorschlag(art, tag, rechnungenAm) {
   const werktag = (d) => { while (!bankarbeitstag(d)) d.setDate(d.getDate() + 1); return d; };
   const frueh = new Date(); frueh.setHours(0, 0, 0, 0); frueh.setDate(frueh.getDate() + 3);
+  // Jahresrechnungen: der Tag, der auf den Rechnungen angekündigt ist, sonst in einer Woche
+  if (art === 'rechnungen' && rechnungenAm && rechnungenAm >= isoTag(frueh)) return rechnungenAm;
   if (art === 'rechnungen') { const d = new Date(); d.setDate(d.getDate() + 7); return isoTag(werktag(d)); }
   let d = werktag(new Date(frueh.getFullYear(), frueh.getMonth(), tag || 1));
   if (d < frueh) d = werktag(new Date(frueh.getFullYear(), frueh.getMonth() + 1, tag || 1));
@@ -1064,7 +1066,7 @@ function adminSepa() {
     try { await api('PUT', '/api/admin/sepa/einstellungen', { glaeubigerId: glaeubiger.value, faelligkeitstag: Number(tagSel.value) }); toast('Gespeichert', 'ok'); S.sepa = null; render(); } catch (er) { handleErr(er); }
   };
   const art = h('select', null, [['vorauszahlung', 'Monatliche Vorauszahlung'], ['rechnungen', 'Jahresrechnungen (Restbetrag)']].map(([v, t]) => h('option', { value: v, selected: (S.sepaArt || 'vorauszahlung') === v }, t)));
-  const faellig = h('input', { type: 'date', value: S.sepaFaellig || sepaFaelligVorschlag(S.sepaArt || 'vorauszahlung', e.faelligkeitstag) });
+  const faellig = h('input', { type: 'date', value: S.sepaFaellig || sepaFaelligVorschlag(S.sepaArt || 'vorauszahlung', e.faelligkeitstag, S.sepa.rechnungenAm) });
   art.addEventListener('change', () => { S.sepaArt = art.value; S.sepaFaellig = null; S.sepaVorschau = null; render(); });
   faellig.addEventListener('change', () => { S.sepaFaellig = faellig.value; S.sepaVorschau = null; render(); });
   const vorschau = async () => {

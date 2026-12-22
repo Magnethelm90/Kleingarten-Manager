@@ -60,6 +60,9 @@ type Rechnung struct {
 
 	// Ratenplan: vereinbarte Teilzahlungen (siehe ratenplan.go); leer = alles zum Zahlungsziel
 	Ratenplan []Rate `json:"ratenplan,omitempty"`
+
+	// Einzug: steht auf der Rechnung statt der Bitte um Überweisung (siehe einzug.go); festgeschrieben beim Ausstellen
+	Einzug *Einzug `json:"einzug,omitempty"`
 }
 
 // Mahnung vermerkt, wann welche Stufe erstellt und bis wann Zahlung verlangt wurde.
@@ -109,6 +112,7 @@ type archiveEntry struct {
 	Mahnungen     []Mahnung    `json:"mahnungen,omitempty"`
 	Gutschriften  []Gutschrift `json:"gutschriften,omitempty"`
 	Ratenplan     []Rate       `json:"ratenplan,omitempty"`
+	Einzug        bool         `json:"einzug,omitempty"` // offen und wird nach heutigem Stand per Lastschrift eingezogen
 }
 
 func archiveEntryFrom(r *Rechnung) archiveEntry {
@@ -142,12 +146,15 @@ func (s *Store) archiveAllLocked() []archiveEntry {
 // offeneAndererJahreLocked liefert alle noch nicht voll bezahlten, gültigen Rechnungen (ohne Guthaben)
 // der Jahre außer year, ältestes Jahr zuerst. Der Aufrufer hält s.mu.
 func (s *Store) offeneAndererJahreLocked(year int) []archiveEntry {
+	heute := time.Now()
 	out := []archiveEntry{}
 	for _, r := range s.d.Rechnungen {
 		if r.Jahr == year || r.Status != statusGueltig || r.Result.Gesamt < 0 || r.Bereinigt || openAmount(r) <= 0.004 {
 			continue
 		}
-		out = append(out, archiveEntryFrom(r))
+		e := archiveEntryFrom(r)
+		e.Einzug = s.rechnungsEinzugLocked(r, heute) != nil
+		out = append(out, e)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Jahr != out[j].Jahr {
@@ -161,6 +168,7 @@ func (s *Store) offeneAndererJahreLocked(year int) []archiveEntry {
 // archiveViewLocked liefert die gültigen Rechnungen je Pächter und das Archiv
 // des Jahres. Der Aufrufer hält s.mu.
 func (s *Store) archiveViewLocked(v yearView) (map[string]issuedInfo, []archiveEntry) {
+	heute := time.Now()
 	issued := map[string]issuedInfo{}
 	archive := []archiveEntry{}
 	pByID := map[string]Paechter{}
@@ -171,7 +179,10 @@ func (s *Store) archiveViewLocked(v yearView) (map[string]issuedInfo, []archiveE
 		if r.Jahr != v.Jahr {
 			continue
 		}
-		archive = append(archive, archiveEntryFrom(r))
+		einzug := s.rechnungsEinzugLocked(r, heute) != nil
+		eintrag := archiveEntryFrom(r)
+		eintrag.Einzug = einzug
+		archive = append(archive, eintrag)
 		if r.Status != statusGueltig {
 			continue
 		}
@@ -184,7 +195,9 @@ func (s *Store) archiveViewLocked(v yearView) (map[string]issuedInfo, []archiveE
 			}
 			info.Geaendert = !reflect.DeepEqual(r.Settings, vs) ||
 				!reflect.DeepEqual(aufRechnung(r.Paechter), aufRechnung(p)) ||
-				!reflect.DeepEqual(r.Ablesung, v.Ablesungen[r.PaechterID])
+				!reflect.DeepEqual(r.Ablesung, v.Ablesungen[r.PaechterID]) ||
+				// die Rechnung kündigt einen Einzug an, das Mandat gilt aber nicht mehr
+				(r.Einzug != nil && openAmount(r) > 0.005 && len(r.Ratenplan) == 0 && s.einzugLocked(r.PaechterID, r.Settings.Zahlungsziel, heute) == nil)
 		} else {
 			info.Geaendert = true // Pächter wurde inzwischen gelöscht
 		}
@@ -283,6 +296,7 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 		ab  Ablesung
 		set Settings
 		res Result
+		ein *Einzug
 	}
 	var jobs []job
 	skipped := []issueSkip{}
@@ -320,7 +334,11 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		jobs = append(jobs, job{p: p, ab: ab, set: schlussSettings(v.Settings, ab, time.Now()), res: res})
+		j := job{p: p, ab: ab, set: schlussSettings(v.Settings, ab, time.Now()), res: res}
+		if res.Gesamt > 0 {
+			j.ein = a.st.einzugLocked(p.ID, j.set.Zahlungsziel, time.Now())
+		}
+		jobs = append(jobs, j)
 	}
 	a.st.mu.Unlock()
 
@@ -337,7 +355,7 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 	var made []done
 	names := []string{}
 	for _, j := range jobs {
-		pdf, err := buildInvoice(j.set, j.p, j.ab, j.res)
+		pdf, err := buildInvoice(j.set, j.p, j.ab, j.res, j.ein)
 		if err != nil {
 			skipped = append(skipped, issueSkip{j.p.Mitgliedsnr + " " + j.p.Name, err.Error()})
 			continue
@@ -362,7 +380,7 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 			ID: newID(), Jahr: year, PaechterID: j.p.ID, Nummer: invoiceNumber(j.set, j.p), Version: version,
 			Status: statusGueltig, Ausgestellt: time.Now().Format(time.RFC3339),
 			Datei:    filepath.ToSlash(filepath.Join("Rechnungen", strconv.Itoa(year), name)),
-			Settings: j.set, Paechter: j.p, Ablesung: j.ab, Result: j.res,
+			Settings: j.set, Paechter: j.p, Ablesung: j.ab, Result: j.res, Einzug: j.ein,
 		}
 		made = append(made, done{rec})
 		names = append(names, name)
@@ -436,7 +454,7 @@ func (a *App) handleArchivePDF(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, apiError{http.StatusGone, "Die Aufbewahrungsfrist dieser Rechnung ist abgelaufen, der Personenbezug wurde entfernt"})
 		return
 	}
-	pdf, err := buildInvoice(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result)
+	pdf, err := buildInvoice(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result, rec.Einzug)
 	if err != nil {
 		writeErr(w, bad(err.Error()))
 		return
@@ -591,6 +609,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 	}
 	var jobs []mahnJob
 	schon := map[string]bool{}
+	ohneRate := 0
 	a.st.mu.Lock()
 	for _, id := range in.IDs {
 		if schon[id] {
@@ -607,13 +626,21 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 			if x.Result.Gesamt < 0 || openAmount(x) <= 0 {
 				continue // Guthaben oder schon vollständig bezahlt: keine Mahnung nötig
 			}
+			if faelligerBetrag(x, heute) <= 0.004 {
+				ohneRate++ // Ratenplan: noch keine Rate überfällig
+				continue
+			}
 			// Bankverbindung und Rechnungsdaten wie ausgestellt, die Brieftexte aber von heute (die Mahnung entsteht jetzt)
 			set := x.Settings
 			set.Brieftexte = a.st.d.Settings.Brieftexte
-			jobs = append(jobs, mahnJob{settings: set, p: x.Paechter, rec: *x, stufe: x.naechsteMahnstufe()})
+			jobs = append(jobs, mahnJob{settings: set, p: a.st.mitAktuellerAnschriftLocked(x), rec: *x, stufe: x.naechsteMahnstufe()})
 		}
 	}
 	a.st.mu.Unlock()
+	if len(jobs) == 0 && ohneRate > 0 {
+		writeErr(w, bad("Nach dem Ratenplan ist noch keine Rate überfällig – es gibt nichts zu mahnen"))
+		return
+	}
 	if len(jobs) == 0 {
 		writeErr(w, bad("Für die Auswahl gibt es keine offene Forderung, die gemahnt werden kann"))
 		return

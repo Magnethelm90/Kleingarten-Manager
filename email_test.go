@@ -10,7 +10,7 @@ import (
 func TestRechnungsMailText(t *testing.T) {
 	s := defaultSettings()
 	r := &Rechnung{Jahr: 2025, Nummer: "100-7", Settings: s, Paechter: Paechter{Anrede: "Frau", Name: "Erika Muster"}, Result: Result{Gesamt: 123.4}}
-	betreff, text := rechnungsMail(r)
+	betreff, text := rechnungsMail(r, nil)
 	if !strings.Contains(betreff, "2025") || !strings.Contains(betreff, "100-7") {
 		t.Errorf("Betreff: %q", betreff)
 	}
@@ -20,7 +20,7 @@ func TestRechnungsMailText(t *testing.T) {
 		}
 	}
 	r.Result.Gesamt, r.Paechter.Anrede = -20, "Familie"
-	_, text = rechnungsMail(r)
+	_, text = rechnungsMail(r, nil)
 	if !strings.Contains(text, "Guten Tag Erika Muster,") || !strings.Contains(text, "Guthaben von 20,00 €") || strings.Contains(text, "IBAN") {
 		t.Errorf("Guthaben-Text:\n%s", text)
 	}

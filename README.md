@@ -96,7 +96,7 @@ Benutzerkonto und keine Übertragung ins Internet.
 - **Versand:** alle Rechnungen mit Postversand in einer Druckdatei; für die übrigen bereitet das Programm die
   E-Mail mit fertigem Text in eurem E-Mail-Programm vor (es verschickt selbst nichts)
 - **Zahlungen:** bezahlt abhaken, Teilzahlungen, offene Posten, Mahnungen als PDF (nur die ausgewählten, nie
-  automatisch), **Gutschriften** als eigenes Schreiben mit eigener Nummer (die Rechnung bleibt unverändert),
+  automatisch; bei Ratenzahlung nur die überfälligen Raten), **Gutschriften** als eigenes Schreiben mit eigener Nummer (die Rechnung bleibt unverändert),
   Fälligkeiten als Kalenderdatei, Excel-Export
 - **Jahreswechsel** mit Checkliste: Zählerstände und Kassenbestand werden ins neue Jahr übernommen, abgeschlossene
   Jahre bleiben unverändert nachdruckbar
@@ -164,7 +164,7 @@ Benutzerkonto und keine Übertragung ins Internet.
   alles wird als Abschlag auf die Jahresrechnung gebucht
 - **SEPA-Lastschrift** (bei Bedarf einschaltbar) für die monatliche Vorauszahlung und die Jahresrechnung: Mandate je Pächter (mit Formular zum
   Unterschreiben), Datei für das Online-Banking (pain.008), Vorabankündigung mit allen Terminen, Rücklastschrift mit
-  einem Klick; Vorauszahlungen werden auf der Jahresrechnung abgezogen und zählen in der Kasse
+  einem Klick; die Rechnung kündigt den Einzug an, statt um eine Überweisung zu bitten; Vorauszahlungen werden auf der Jahresrechnung abgezogen und zählen in der Kasse
 - **Haushaltsplan:** Einnahmen und Ausgaben je Posten planen, das Ist kommt laufend aus dem Kassenbericht;
   Abweichungen auf einen Blick und als PDF für die Mitgliederversammlung
 - **Eichfristen der Zähler:** Wasserzähler 6 Jahre, Stromzähler 8 Jahre (einstellbar); das Cockpit warnt, die

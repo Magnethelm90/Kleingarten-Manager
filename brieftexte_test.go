@@ -107,7 +107,7 @@ func TestBrieftexteInAllenBriefen(t *testing.T) {
 		}
 		kopie := *r
 		kopie.Settings = set
-		_, text := rechnungsMail(&kopie)
+		_, text := rechnungsMail(&kopie, nil)
 		if !strings.Contains(text, "Eigener Text") {
 			t.Errorf("E-Mail ohne eigene Grußformel: %q", text[max(0, len(text)-200):])
 		}

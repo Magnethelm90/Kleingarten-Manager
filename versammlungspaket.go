@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -12,11 +13,39 @@ import (
 // Einladung mit Tagesordnung, Anwesenheitsliste, Jahresbericht, Bericht der Kassenprüfung (falls erfasst) und das
 // vorbereitete Protokoll mit den Tagesordnungspunkten. Der Jahresbericht enthält keine Namen.
 
+// berichtsjahrLocked: Die Versammlung berichtet über das Jahr davor. Nach dem Jahreswechsel ist das das abgeschlossene
+// Vorjahr, nicht das laufende. Ausnahmen: Die Kasse des laufenden Jahres ist schon fertig geprüft (Versammlung am
+// Jahresende), oder es gibt noch kein früheres Jahr. Der Aufrufer hält s.mu.
+func (s *Store) berichtsjahrLocked(t Termin) int {
+	laufend := s.d.Settings.Jahr
+	y := jahrAusZeit(t.Datum)
+	if y == 0 {
+		return laufend
+	}
+	if y == laufend && s.d.Kassenpruefungen[yearKey(laufend)].Ergebnis != "" {
+		return laufend
+	}
+	jahre := s.years()
+	bestes := 0
+	for _, j := range jahre {
+		if j < y && j > bestes {
+			bestes = j
+		}
+	}
+	if bestes == 0 && slices.Contains(jahre, y) {
+		bestes = y
+	}
+	if bestes == 0 {
+		return laufend
+	}
+	return bestes
+}
+
 func (a *App) handleVersammlungspaket(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	a.st.mu.Lock()
 	t, ok := a.st.terminLocked(id)
-	jahr := a.st.d.Settings.Jahr
+	jahr := a.st.berichtsjahrLocked(t)
 	_, hatPruefung := a.st.d.Kassenpruefungen[yearKey(jahr)]
 	a.st.mu.Unlock()
 	if !ok {
@@ -69,7 +98,7 @@ func (a *App) handleVersammlungspaket(w http.ResponseWriter, r *http.Request) {
 		_, _ = f.Write(pdf)
 		n++
 	}
-	for i, bf := range a.befragungenImJahr(jahr) {
+	for i, bf := range a.befragungenZwischen(jahr, max(jahr, jahrAusZeit(t.Datum))) {
 		a.st.mu.Lock()
 		s := a.st.d.Settings
 		a.st.mu.Unlock()
@@ -91,7 +120,7 @@ func (a *App) handleVersammlungspaket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.st.mu.Lock()
-	a.st.audit("Versammlungspaket erstellt (%d Dokumente)", n)
+	a.st.audit("Versammlungspaket erstellt (%d Dokumente, Bericht über %d)", n, jahr)
 	_ = a.st.saveLocked()
 	a.st.mu.Unlock()
 	name := safeName("Versammlungspaket_"+t.Titel+"_"+t.Datum, 100) + ".zip"

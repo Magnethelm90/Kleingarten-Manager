@@ -60,11 +60,11 @@ func (a *App) jahresabrechnungPDF(r *http.Request) ([]byte, string, error) {
 	pdfListe(pdf, s, titel, hinweis, []string{"Garten", "Name", "Rechnung", "Betrag", "Stand"}, []float64{20, 62, 38, 28, 22}, zeilen, 10)
 
 	for _, rec := range recs {
-		sq, _, err := layoutFit(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result, false)
+		sq, _, err := layoutFit(rec.Settings, rec.Paechter, rec.Ablesung, rec.Result, rec.Einzug, false)
 		if err != nil {
 			return nil, "", bad(fmt.Sprintf("%s: %v", rec.Nummer, err))
 		}
-		drawInvoicePage(pdf, rec.Settings, rec.Paechter, rec.Ablesung, rec.Result, sq)
+		drawInvoicePage(pdf, rec.Settings, rec.Paechter, rec.Ablesung, rec.Result, rec.Einzug, sq)
 	}
 	b, err := pdfBytes(pdf)
 	return b, fmt.Sprintf("Jahresabrechnung_%d.pdf", jahr), err

@@ -31,9 +31,9 @@ Schreibweise: **Menü › Reiter** = Fundstelle in der Oberfläche; `datei.go` =
 ## Abrechnung
 - **Zählerstände:** Schnelleingabe, Tabellenansicht, Ablesedatum je Garten, Ablesebogen (PDF), Zählerstand-Zettel zum Einwerfen, Zählerstand-Erinnerung mit Aushang, Zählerwechsel-Protokoll, Garten ohne Strom, Handy-Ablesung als eigenständige Datei (Import mit Auffälligkeits-Hinweis; Seite `ablesung_handy_seite.go`), Wasser-Vergleich mit Hauptzähler (`ablesebogen.go`, `zaehlerzettel.go`, `zaehlerwechsel.go`, `ablesung_handy.go`, `erinnerung.go`, `schwund.go`).
 - **Rechnungen:** Prüfen, Vorschau, Ausstellen einzeln/alle, PDF mit GiroCode (QR; Druckordner `druck.go`, gemeinsame PDF-Helfer `pdfhelfer.go`), Postversand-Sammeldatei, E-Mail-Vorbereitung (eigenes Mailprogramm), Warnung bei Musterwerten, Gesamt-PDF der Jahresabrechnung, Gutschrift, Ratenplan (`rechnungen.go`, `pdf.go`, `email.go`, `jahresabrechnung.go`, `gutschrift.go`, `ratenplan.go`).
-- **Zahlungen:** Haken »bezahlt«, Teilbeträge in der Zeile, Offene Posten, Offene Vorjahre, Exporte, Mahnwesen in 3 Stufen mit Frist und Mahn-Vorschlag, Kontoauszug einlesen (CSV, lernender Bankabgleich, auch für Spenden/Vorauszahlungen) (`kontoauszug.go`, `kontolernen.go`, `abgleich.go`).
+- **Zahlungen:** Haken »bezahlt«, Teilbeträge in der Zeile, Offene Posten, Offene Vorjahre, Exporte, Mahnwesen in 3 Stufen mit Frist und Mahn-Vorschlag (bei Ratenplan nur überfällige Raten, `faelligerBetrag`; Mahnung und Gutschrift an die aktuelle Anschrift, `mitAktuellerAnschriftLocked`), Kontoauszug einlesen (CSV, lernender Bankabgleich, auch für Spenden/Vorauszahlungen) (`kontoauszug.go`, `kontolernen.go`, `abgleich.go`).
 - **Vorauszahlungen** per Überweisung *[vorauszahlung]*: Monatsbetrag je Pächter, Monatsübersicht, Erinnerung (PDF) (`vorauszahlung.go`).
-- **SEPA-Lastschrift** (einschaltbar): Gläubiger-ID, Mandate, Vorabankündigung, Lauf mit Vorschau, Datei pain.008, Rücklastschrift (`sepa.go`, `sepa_pdf.go`).
+- **SEPA-Lastschrift** (einschaltbar): Gläubiger-ID, Mandate, Vorabankündigung, Lauf mit Vorschau, Datei pain.008, Rücklastschrift; Rechnung, Gutschrift und E-Mail kündigen den Einzug an statt um Überweisung zu bitten, kein Einzug vor dem angekündigten Tag (`sepa.go`, `sepa_pdf.go`, `einzug.go`).
 - **Jahreswechsel:** Checkliste, Ampel-Prüfung vor dem Wechsel, Übernahme von Zählerständen und Kassenbestand, Sicherung vorher, abgeschlossene Jahre gesperrt (`abschluss.go`).
 - **Beitragsübersicht** je Pächter, Pachtobergrenze nach § 5 BKleingG *[pachtgrenze]* (`beitragskonto.go`, `pachtgrenze.go`).
 
@@ -54,7 +54,7 @@ Schreibweise: **Menü › Reiter** = Fundstelle in der Oberfläche; `datei.go` =
 - Satzungsfristen (Einladungsfrist, Kündigungsregel) mit Cockpit-Erinnerung (`satzungsfristen.go`).
 - Ämter und Wahlen-Assistent (Stimmzettel, Auszählung, Amtswechsel) (`aemter.go`, `wahl.go`).
 - Beschlussbuch (durchsuchbar, PDF), Verträge und Versicherungen mit Kündigungsterminen (`verwaltung.go`).
-- Versammlung: Einladung, Anwesenheitsliste, Protokoll mit Abstimmungen, Textbausteine, Versammlungspaket als ZIP, Mitgliederbefragung (`versammlung.go`, `sitzung.go`, `versammlungspaket.go`, `befragung.go`).
+- Versammlung: Einladung, Anwesenheitsliste, Protokoll mit Abstimmungen, Textbausteine, Versammlungspaket als ZIP (Bericht über das Vorjahr, `berichtsjahrLocked`), Mitgliederbefragung (`versammlung.go`, `sitzung.go`, `versammlungspaket.go`, `befragung.go`).
 - Eigene Brieftexte (Anrede, Grußformel, Mahnstufen, Mängel, Warteliste, Kündigung) mit Probebrief (`brieftexte.go`).
 - Amtsübergabe: Vereinsakte als ZIP mit »Lies mich zuerst« (`vereinsakte.go`).
 

@@ -37,7 +37,7 @@ func TestRechnungMitHinweisPasstAufEineSeite(t *testing.T) {
 	s, p, a := rechnungFixture()
 	for _, n := range []int{0, 1, 2, 3, 4} {
 		a.Hinweis = hinweis(n)
-		pdf, err := buildInvoice(s, p, a, calculate(s, p, a))
+		pdf, err := buildInvoice(s, p, a, calculate(s, p, a), nil)
 		if err != nil {
 			t.Fatalf("%d Zeile(n) Hinweis: %v", n, err)
 		}
@@ -46,7 +46,7 @@ func TestRechnungMitHinweisPasstAufEineSeite(t *testing.T) {
 		}
 	}
 	a.Hinweis = hinweis(8)
-	if _, err := buildInvoice(s, p, a, calculate(s, p, a)); err == nil {
+	if _, err := buildInvoice(s, p, a, calculate(s, p, a), nil); err == nil {
 		t.Error("ein sehr langer Hinweis muss weiterhin abgelehnt werden statt die Seite zu sprengen")
 	}
 }
@@ -90,7 +90,7 @@ func TestLangeAnschriftBleibtAufEinerSeite(t *testing.T) {
 		p.Name = name
 		p.Strasse = strings.Repeat("Langer Straßenname ", 5)
 		r := calculate(s, p, a)
-		pdf, err := buildInvoice(s, p, a, r)
+		pdf, err := buildInvoice(s, p, a, r, nil)
 		if err != nil {
 			t.Fatalf("Rechnung für %.20q...: %v", name, err)
 		}
@@ -150,7 +150,7 @@ func TestMahnungGiroCodeNurMitGueltigerIBAN(t *testing.T) {
 // zwischen den Blöcken im Kopfbereich. Gibt zusätzlich die Position der letzten Zeile zurück.
 func renderInvoice(s Settings, p Paechter, a Ablesung, r Result, squeeze float64) ([]byte, float64, error) {
 	pdf := newInvoiceDoc("Rechnung "+invoiceNumber(s, p), s)
-	y := drawInvoicePage(pdf, s, p, a, r, squeeze)
+	y := drawInvoicePage(pdf, s, p, a, r, nil, squeeze)
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
 		return nil, 0, err

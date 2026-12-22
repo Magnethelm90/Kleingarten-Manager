@@ -38,7 +38,7 @@ Konsolenfenster mit den Log-Ausgaben offen.
 **macOS** (der mitgelieferte `clang` baut Apple Silicon und Intel):
 
 ```
-VERSION=1.6.2
+VERSION=1.6.3
 CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.appVersion=$VERSION" -o Kleingarten-Manager-arm64 .
 CGO_ENABLED=1 GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -ldflags "-s -w -X main.appVersion=$VERSION" -o Kleingarten-Manager-amd64 .
 ```
@@ -101,8 +101,8 @@ Lokal ausprobieren: `scripts/demo-bauen.sh _site/demo`, dann `cd _site && python
 Versionsnummern werden fortlaufend vergeben (1.5, 1.5.1, 1.6, 1.6.1, …); die Update-Prüfung vergleicht sie Stelle für Stelle.
 
 ```
-git tag v1.6.2
-git push origin v1.6.2
+git tag v1.6.3
+git push origin v1.6.3
 ```
 
 Alternativ auf der GitHub-Seite unter »Releases« einen neuen Release mit neuem Tag anlegen. In beiden Fällen

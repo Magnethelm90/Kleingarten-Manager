@@ -228,7 +228,7 @@ func (d *Data) bereinigeAbgelaufene(aktuell int) (rechnungen int, jahre int, dat
 			continue
 		}
 		anonymisiere(&r.Paechter, fristAbgelaufenText)
-		r.Notiz, r.Bereinigt = "", true
+		r.Notiz, r.Bereinigt, r.Einzug = "", true, nil
 		r.gutschriftGruendeLeeren(fristAbgelaufenText)
 		if r.Datei != "" {
 			dateien = append(dateien, r.Datei)
@@ -348,6 +348,7 @@ type auskunftRechnung struct {
 	Notiz         string       `json:"notiz,omitempty"`
 	Bereinigt     bool         `json:"personenbezugEntfernt,omitempty"`
 	Gutschriften  []Gutschrift `json:"gutschriften,omitempty"`
+	Einzug        *Einzug      `json:"lastschrift,omitempty"`
 }
 
 type auskunft struct {
@@ -432,7 +433,7 @@ func (s *Store) auskunftLocked(id string) (auskunft, bool) {
 		if r.PaechterID == id {
 			a.Rechnungen = append(a.Rechnungen, auskunftRechnung{
 				Nummer: r.Nummer, Jahr: r.Jahr, Version: r.Version, Status: r.Status, Ausgestellt: r.Ausgestellt,
-				Gesamtbetrag: r.Result.Gesamt, BezahltAm: r.BezahltAm, BezahltBetrag: r.BezahltBetrag, Notiz: r.Notiz, Bereinigt: r.Bereinigt, Gutschriften: r.Gutschriften,
+				Gesamtbetrag: r.Result.Gesamt, BezahltAm: r.BezahltAm, BezahltBetrag: r.BezahltBetrag, Notiz: r.Notiz, Bereinigt: r.Bereinigt, Gutschriften: r.Gutschriften, Einzug: r.Einzug,
 			})
 		}
 	}

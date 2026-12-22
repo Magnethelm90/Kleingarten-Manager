@@ -28,6 +28,15 @@ const payTotal = (e) => Math.round((Math.abs(e.gesamt) - (e.gutschriften || []).
 const payPaid = (e) => (e.bezahltAm ? (e.bezahltBetrag != null ? e.bezahltBetrag : payTotal(e)) : 0);
 const payOpen = (e) => Math.round((payTotal(e) - payPaid(e)) * 100) / 100;
 const payIsOpen = (e) => payOpen(e) > 0.004;
+// Was heute überfällig ist: mit Ratenplan nur die Raten, deren Termin vorbei ist (wie faelligerBetrag im Server)
+const payFaellig = (e) => {
+  const rs = e.ratenplan || [];
+  if (!rs.length) return payOpen(e);
+  const heute = todayIso();
+  const summe = rs.reduce((a, r) => a + (r.faellig < heute ? r.betrag : 0), 0);
+  return Math.min(payOpen(e), Math.max(0, Math.round((summe - payPaid(e)) * 100) / 100));
+};
+const payMahnbar = (e) => e.gesamt >= 0 && payIsOpen(e) && payFaellig(e) > 0.004;
 
 async function savePayment(e, patch, opts) {
   const vorher = { bezahltAm: e.bezahltAm || '', bezahltBetrag: e.bezahltBetrag ?? null, notiz: e.notiz || '' };
@@ -241,16 +250,17 @@ async function mahnVorschlag(ueberfaellig) {
     return { e, stufe: Math.min(m.length + 1, 3), wartet, letzte, max: m.length >= 3 };
   }).sort((a, b) => String(a.e.mitgliedsnr || '').localeCompare(String(b.e.mitgliedsnr || ''), 'de', { numeric: true }));
   const dran = zeilen.filter((z) => !z.wartet);
-  const haken = new Map(dran.map((z) => [z.e.id, h('input', { type: 'checkbox', checked: !z.max })]));
-  const info = (z) => z.wartet ? `Frist läuft noch bis ${deDate(z.letzte.frist)} – noch warten`
+  const haken = new Map(dran.map((z) => [z.e.id, h('input', { type: 'checkbox', checked: !z.max && !z.e.einzug })]));
+  const info = (z) => z.e.einzug ? 'Wird per Lastschrift eingezogen – statt zu mahnen einen Lastschrift-Lauf erstellen'
+    : z.wartet ? `Frist läuft noch bis ${deDate(z.letzte.frist)} – noch warten`
     : z.max ? 'Schon dreimal gemahnt – nächster Schritt liegt beim Vorstand (z. B. Kündigung prüfen)'
       : `${MAHN_TITEL[z.stufe]} wäre dran${z.letzte ? ` (letzte Mahnung am ${deDate(z.letzte.datum)})` : ''}`;
   const ok = await modal('Mahn-Vorschlag', h('div', null,
-    h('p', { class: 'hint' }, 'So sieht es aus. Wer noch eine laufende Frist hat, wird nicht vorgeschlagen. Wer schon dreimal gemahnt wurde, ist nicht angehakt. Nimm weg, wen du nicht anschreiben willst.'),
+    h('p', { class: 'hint' }, 'So sieht es aus. Wer noch eine laufende Frist hat, wird nicht vorgeschlagen. Wer schon dreimal gemahnt wurde oder per Lastschrift zahlt, ist nicht angehakt. Bei Ratenzahlung wird nur gemahnt, was überfällig ist. Nimm weg, wen du nicht anschreiben willst.'),
     h('div', { class: 'tablewrap' }, h('table', { class: 'data' },
-      h('thead', null, h('tr', null, ['', 'Pächter', 'Offen', 'Fällig seit', 'Vorschlag'].map((t) => h('th', null, t)))),
+      h('thead', null, h('tr', null, ['', 'Pächter', 'Überfällig', 'Fällig seit', 'Vorschlag'].map((t) => h('th', null, t)))),
       h('tbody', null, zeilen.map((z) => h('tr', null, h('td', null, haken.has(z.e.id) ? haken.get(z.e.id) : null),
-        h('td', { class: 'wrap' }, `${z.e.mitgliedsnr} ${z.e.name}`), h('td', { class: 'r' }, eur(payOpen(z.e))),
+        h('td', { class: 'wrap' }, `${z.e.mitgliedsnr} ${z.e.name}`), h('td', { class: 'r' }, eur(payFaellig(z.e))),
         h('td', null, deDate(z.e.faellig)), h('td', { class: 'wrap' }, info(z)))))))),
   [{ label: 'Abbrechen', value: false }, { label: 'Weiter zu den Briefen', cls: 'primary', value: true }]);
   if (!ok) return;
@@ -293,7 +303,7 @@ function viewZahlungen() {
   const mahnBar = h('div', { class: 'toolbar' });
   S.mahnSel = S.mahnSel instanceof Set ? S.mahnSel : new Set();
   // Haken von inzwischen bezahlten Rechnungen oder aus einem anderen Jahr zählen nicht mehr
-  const auswahlPruefen = () => { for (const id of [...S.mahnSel]) if (!all.some((e) => e.id === id && e.gesamt >= 0 && payIsOpen(e))) S.mahnSel.delete(id); };
+  const auswahlPruefen = () => { for (const id of [...S.mahnSel]) if (!all.some((e) => e.id === id && payMahnbar(e))) S.mahnSel.delete(id); };
 
   const draw = () => {
     auswahlPruefen();
@@ -306,17 +316,18 @@ function viewZahlungen() {
       card('Forderungen gesamt', eur(sum(claims, payTotal)), `${claims.length} Rechnungen`),
       card('Bereits bezahlt', eur(sum(claims, payPaid)), `${claims.filter((e) => !payIsOpen(e)).length} vollständig bezahlt`, 'ok'),
       card('Noch offen', eur(sum(openClaims, payOpen)), `${openClaims.length} Rechnungen`, openClaims.length ? 'warn' : 'ok'),
-      card('Überfällig', String(overdue.length), overdue.length ? eur(sum(overdue, payOpen)) : 'nichts überfällig', overdue.length ? 'err' : 'ok'),
+      card('Überfällig', String(overdue.length), overdue.length ? eur(sum(overdue, payFaellig)) : 'nichts überfällig', overdue.length ? 'err' : 'ok'),
       credits.length ? card('Guthaben auszuzahlen', eur(sum(credits.filter(payIsOpen), payOpen)), `${credits.filter(payIsOpen).length} von ${credits.length} noch offen`) : null].filter(Boolean));
 
     const ueberfaellig = overdue.filter((e) => e.gesamt >= 0);
-    const alleGewaehlt = ueberfaellig.length > 0 && ueberfaellig.every((e) => S.mahnSel.has(e.id));
+    const mahnen = ueberfaellig.filter((e) => !e.einzug); // Lastschrift: einziehen statt mahnen
+    const alleGewaehlt = mahnen.length > 0 && mahnen.every((e) => S.mahnSel.has(e.id));
     mahnBar.replaceChildren(
       h('button', { class: 'btn', disabled: !S.mahnSel.size, onclick: () => mahnungErzeugen([...S.mahnSel]) },
         `Mahnung erzeugen${S.mahnSel.size ? ` (${S.mahnSel.size})` : ''}`),
-      h('button', { class: 'btn', disabled: !ueberfaellig.length, title: 'Setzt den Haken bei allen Rechnungen, die über das Zahlungsziel hinaus offen sind',
-        onclick: () => { for (const e of ueberfaellig) { if (alleGewaehlt) S.mahnSel.delete(e.id); else S.mahnSel.add(e.id); } draw(); } },
-      alleGewaehlt ? 'Auswahl aufheben' : `Alle überfälligen auswählen${ueberfaellig.length ? ` (${ueberfaellig.length})` : ''}`),
+      h('button', { class: 'btn', disabled: !mahnen.length, title: 'Setzt den Haken bei allen Rechnungen, die über das Zahlungsziel hinaus offen sind (ohne Lastschrift)',
+        onclick: () => { for (const e of mahnen) { if (alleGewaehlt) S.mahnSel.delete(e.id); else S.mahnSel.add(e.id); } draw(); } },
+      alleGewaehlt ? 'Auswahl aufheben' : `Alle überfälligen auswählen${mahnen.length ? ` (${mahnen.length})` : ''}`),
       h('button', { class: 'btn', disabled: !ueberfaellig.length, title: 'Das Programm schlägt vor, wen du jetzt erinnern oder mahnen solltest – du entscheidest',
         onclick: () => mahnVorschlag(ueberfaellig) }, 'Mahn-Vorschlag'),
       h('span', { class: 'hint' }, 'Haken bei den gewünschten offenen Rechnungen setzen, dann »Mahnung erzeugen«. Es wird nie automatisch gemahnt.'));
@@ -369,15 +380,15 @@ function viewZahlungen() {
             draw();
           } catch (er) { handleErr(er); }
         } }) : null;
-      const mahnbar = open && e.gesamt >= 0;
-      const mchk = h('input', { type: 'checkbox', checked: S.mahnSel.has(e.id), disabled: !mahnbar, title: mahnbar ? 'für Mahnung auswählen' : 'nicht offen oder ein Guthaben',
+      const mahnbar = payMahnbar(e);
+      const mchk = h('input', { type: 'checkbox', checked: S.mahnSel.has(e.id), disabled: !mahnbar, title: mahnbar ? 'für Mahnung auswählen' : open && e.gesamt >= 0 ? 'Ratenplan: noch keine Rate überfällig' : 'nicht offen oder ein Guthaben',
         onchange: (ev) => { if (ev.target.checked) S.mahnSel.add(e.id); else S.mahnSel.delete(e.id); draw(); } });
       tbody.append(h('tr', { class: late ? 'late' : '' },
         h('td', null, mchk),
         h('td', null, e.mitgliedsnr), h('td', null, e.name), h('td', { class: 'mono' }, e.nummer),
         h('td', { class: 'r' }, (e.gesamt < 0 ? '−' : '') + eur(payTotal(e)),
           e.gutschriften && e.gutschriften.length ? h('div', { class: 'hint', title: e.gutschriften.map((g) => g.nummer).join(', ') }, `nach Gutschrift (${eur(Math.abs(e.gesamt))})`) : null),
-        h('td', null, deDate(e.faellig), ratenHinweis(e)),
+        h('td', null, deDate(e.faellig), ratenHinweis(e), open && e.einzug ? h('div', { class: 'hint', title: 'Gültiges Mandat für die Jahresrechnung' }, 'per Lastschrift') : null),
         h('td', null, h('span', { class: 'badge ' + (partial || (e.gutschriften && e.gutschriften.length && payOpen(e) < -0.004) ? 'warn' : !open ? 'ok' : late ? 'err' : 'neu') },
           partial ? `Teilzahlung, offen ${eur(payOpen(e))}` : !open && e.gesamt >= 0 && payOpen(e) < -0.004 && e.gutschriften && e.gutschriften.length ? `zu erstatten ${eur(-payOpen(e))}` : !open ? (e.gesamt < 0 ? 'ausgezahlt' : 'bezahlt') : late ? 'überfällig' : e.gesamt < 0 ? 'Guthaben offen' : 'offen'),
           open && e.mahnungen && e.mahnungen.length ? h('div', { class: 'hint', title: 'Letzte Mahnung' }, `${MAHN_TITEL[e.mahnungen[e.mahnungen.length - 1].stufe]} ${deDate(e.mahnungen[e.mahnungen.length - 1].datum)}, Frist ${deDate(e.mahnungen[e.mahnungen.length - 1].frist)}`) : null),

@@ -152,7 +152,7 @@ func TestGutschriftNachZahlungsziel(t *testing.T) {
 	s := defaultSettings()
 	r := testRechnung("r1", statusGueltig, 100)
 	r.Gutschriften = []Gutschrift{{Datum: "2026-05-01", Betrag: 20, Grund: "Zähler"}}
-	pdf, err := buildGutschrift(s, Paechter{Name: "Anna"}, r, 0) // Zahlungsziel 15.02.2026
+	pdf, err := buildGutschrift(s, Paechter{Name: "Anna"}, r, 0, nil) // Zahlungsziel 15.02.2026
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,11 +166,11 @@ func TestRechnungsMailWennBezahlt(t *testing.T) {
 	r := testRechnung("r1", statusGueltig, 100)
 	r.Settings = defaultSettings()
 	r.BezahltAm = "2026-02-01"
-	if _, txt := rechnungsMail(r); strings.Contains(txt, r.Settings.IBAN) || !strings.Contains(txt, "bereits ausgeglichen") {
+	if _, txt := rechnungsMail(r, nil); strings.Contains(txt, r.Settings.IBAN) || !strings.Contains(txt, "bereits ausgeglichen") {
 		t.Errorf("Mail zur bezahlten Rechnung:\n%s", txt)
 	}
 	r.BezahltAm = ""
-	if _, txt := rechnungsMail(r); !strings.Contains(txt, r.Settings.IBAN) {
+	if _, txt := rechnungsMail(r, nil); !strings.Contains(txt, r.Settings.IBAN) {
 		t.Errorf("Mail zur offenen Rechnung ohne Konto:\n%s", txt)
 	}
 }
@@ -603,7 +603,7 @@ func TestRechnungUeberNull(t *testing.T) {
 	if r.Gesamt != 0 {
 		t.Fatalf("Gesamt %.2f statt 0", r.Gesamt)
 	}
-	pdf, err := buildInvoice(s, p, a, r)
+	pdf, err := buildInvoice(s, p, a, r, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

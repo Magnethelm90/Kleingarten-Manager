@@ -214,6 +214,10 @@ function seiteWiederherstellen() {
 // »Was hat sich geändert?«: einmal nach einem Update. Die letzte gesehene Version merkt sich der Browser.
 const NEUERUNGEN = [
   { version: '1.6.3', punkte: [
+    'Lastschrift: Wer ein Mandat für die Jahresrechnung hat, liest auf Rechnung, Gutschrift und in der E-Mail, wann der Betrag eingezogen wird – statt der Bitte um Überweisung. Vor dem angekündigten Tag zieht das Programm nicht ein. Statt zu mahnen erinnert die Übersicht an den Einzug.',
+    'Mahnung bei Ratenzahlung: Gefordert werden nur die überfälligen Raten, die späteren bleiben zu ihren Terminen fällig. Ist noch keine Rate überfällig, wird nicht gemahnt.',
+    'Mahnung und Gutschrift gehen an die Anschrift, die jetzt beim Pächter eingetragen ist. Die Rechnung selbst bleibt, wie sie ausgestellt wurde.',
+    'Versammlungspaket: Nach dem Jahreswechsel enthält es den Jahresbericht und den Prüfbericht des abgeschlossenen Vorjahres.',
     'Fristen in Jahren (Amtszeit nach einer Wahl, Gültigkeit des Bescheids zur Gemeinnützigkeit) enden vom 29.02. aus am 28.02. statt am 01.03.',
     'Zuwendungsbestätigungen sind am letzten Gültigkeitstag des Bescheids den ganzen Tag möglich, nicht nur bis Mitternacht des Vortags.',
     'Unsinnig große Beträge (Kontostand in der Kassenprüfung, Zeilen im Kontoauszug) führen nicht mehr zu einem internen Fehler.',

@@ -142,8 +142,11 @@ func (a *App) gutschriftPDF(r *http.Request) ([]byte, string, error) {
 	a.st.mu.Lock()
 	x := a.st.rechnungLocked(r.PathValue("id"))
 	var cp Rechnung
+	var p Paechter
+	var einzug *Einzug
 	if x != nil {
 		cp = *x
+		p, einzug = a.st.mitAktuellerAnschriftLocked(x), a.st.rechnungsEinzugLocked(x, time.Now())
 		cp.Gutschriften = append([]Gutschrift{}, x.Gutschriften...)
 	}
 	a.st.mu.Unlock()
@@ -154,15 +157,16 @@ func (a *App) gutschriftPDF(r *http.Request) ([]byte, string, error) {
 	if v, err := strconv.Atoi(r.URL.Query().Get("nr")); err == nil && v >= 1 && v <= n {
 		n = v
 	}
-	pdf, err := buildGutschrift(cp.Settings, cp.Paechter, &cp, n-1)
+	pdf, err := buildGutschrift(cp.Settings, p, &cp, n-1, einzug)
 	if err != nil {
 		return nil, "", err
 	}
 	return pdf, safeName(cp.Gutschriften[n-1].Nummer+"_"+cp.Paechter.Name, 80) + ".pdf", nil
 }
 
-// buildGutschrift erzeugt das Schreiben zur Gutschrift Nummer idx (0-basiert) der Rechnung.
-func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, error) {
+// buildGutschrift erzeugt das Schreiben zur Gutschrift Nummer idx (0-basiert) der Rechnung. e: Der Rest wird per
+// Lastschrift eingezogen, nil = Überweisung.
+func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int, e *Einzug) ([]byte, error) {
 	if idx < 0 || idx >= len(rec.Gutschriften) {
 		return nil, errors.New("Gutschrift nicht gefunden")
 	}
@@ -251,6 +255,10 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 		hinweis = fmt.Sprintf("Die Rechnung wurde bereits bezahlt. Der Verein erstattet Ihnen den zu viel gezahlten Betrag von %s auf das Ihnen bekannte Konto beziehungsweise verrechnet ihn mit der nächsten Abrechnung.", fmtEUR(round2(bezahlt-nachher)))
 	case nachher <= 0.004:
 		hinweis = "Damit ist die Rechnung ausgeglichen. Es ist nichts mehr zu zahlen."
+	case e != nil && bezahlt > 0.004:
+		hinweis = fmt.Sprintf("Bereits eingegangen sind %s. Den Rest von %s ziehen wir %s ein. Bitte überweisen Sie nichts.", fmtEUR(bezahlt), fmtEUR(round2(nachher-bezahlt)), e.satz())
+	case e != nil:
+		hinweis = fmt.Sprintf("Den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) ziehen wir %s ein. Bitte überweisen Sie nichts.", fmtEUR(nachher), e.satz())
 	case bezahlt > 0.004: // Teilzahlung: nur der Rest ist noch zu überweisen
 		hinweis = fmt.Sprintf("Bereits eingegangen sind %s. Bitte überweisen Sie nur noch den Rest von %s %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
 			fmtEUR(bezahlt), fmtEUR(round2(nachher-bezahlt)), bis, s.BankName, s.IBAN, rec.Nummer)

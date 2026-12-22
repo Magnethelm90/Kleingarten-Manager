@@ -154,6 +154,14 @@ func TestSepaLastschrift(t *testing.T) {
 
 	// Jahresrechnung: nur für Mandate mit Rechnungen, danach bezahlt, nicht doppelt
 	do(h, "POST", "/api/invoices/issue", issueReq{})
+	// nicht vor dem Tag, der auf der Rechnung angekündigt ist
+	if vf := decode[laufVorschau](t, do(h, "GET", "/api/admin/sepa/vorschau?art=rechnungen&faellig="+faellig, nil)); len(vf.Posten) != 0 || len(vf.Hinweise) != 1 {
+		t.Errorf("Einzug vor dem angekündigten Tag: %+v", vf)
+	}
+	faellig = decode[sepaAnsicht](t, do(h, "GET", "/api/admin/sepa", nil)).RechnungenAm
+	if faellig == "" {
+		t.Fatal("kein angekündigter Einzugstag")
+	}
 	vr := decode[laufVorschau](t, do(h, "GET", "/api/admin/sepa/vorschau?art=rechnungen&faellig="+faellig, nil))
 	if len(vr.Posten) != 1 || vr.Posten[0].PaechterID != p1.ID {
 		t.Fatalf("Rechnungs-Vorschau: %+v", vr)

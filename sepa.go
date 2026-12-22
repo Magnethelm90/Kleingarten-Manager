@@ -204,6 +204,7 @@ type sepaAnsicht struct {
 	Mandate       []mandatAnsicht   `json:"mandate"`
 	Laeufe        []laufAnsicht     `json:"laeufe"`
 	Hinweis       string            `json:"hinweis,omitempty"`
+	RechnungenAm  string            `json:"rechnungenAm,omitempty"` // frühester auf offenen Rechnungen angekündigter Einzug
 }
 
 func (s *Store) sepaHinweisLocked() string {
@@ -225,6 +226,14 @@ func (a *App) handleSepaAnsicht(w http.ResponseWriter, r *http.Request) {
 		p[x.ID] = x
 	}
 	out := sepaAnsicht{Einstellungen: a.st.d.Sepa, Mandate: []mandatAnsicht{}, Laeufe: []laufAnsicht{}, Hinweis: a.st.sepaHinweisLocked()}
+	for _, r := range a.st.d.Rechnungen {
+		if r.Einzug == nil || r.Einzug.Am == "" || a.st.rechnungsEinzugLocked(r, heute) == nil {
+			continue
+		}
+		if out.RechnungenAm == "" || r.Einzug.Am < out.RechnungenAm {
+			out.RechnungenAm = r.Einzug.Am
+		}
+	}
 	for _, m := range a.st.d.Mandate {
 		out.Mandate = append(out.Mandate, mandatAnsicht{Mandat: m, Name: p[m.PaechterID].Name, Gartennr: p[m.PaechterID].Gartennr, Verfallen: m.verfallen(heute)})
 	}
@@ -521,6 +530,8 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s: Ratenzahlung vereinbart – wird nicht eingezogen. Zum Einziehen erst den Ratenplan löschen", r.Nummer))
 			case offenImLauf[r.ID]:
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s ist schon in einem Lastschrift-Lauf", r.Nummer))
+			case r.Einzug != nil && r.Einzug.Am > faellig: // auf der Rechnung steht ein späterer Tag
+				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s: Einzug ist für den %s angekündigt – bitte diesen Tag oder einen späteren wählen", r.Nummer, germanDate(r.Einzug.Am)))
 			default:
 				v.Posten = append(v.Posten, posten(m, openAmount(r), fmt.Sprintf("Rechnung %s Jahresabrechnung %d", r.Nummer, r.Jahr), r.ID))
 			}

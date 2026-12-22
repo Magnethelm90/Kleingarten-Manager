@@ -222,7 +222,7 @@ func TestPDFsOhneTextAusserhalbDerSeite(t *testing.T) {
 		ab.Hinweis = langerText(300) // steht auf der Rechnung
 		app.st.d.Jahre[yearKey(jahr)].Ablesungen[p.ID] = ab
 		app.st.d.Mandate = append(app.st.d.Mandate, Mandat{ID: newID(), PaechterID: p.ID, Referenz: fmt.Sprintf("M-%03d", n), Kontoinhaber: langerText(70),
-			IBAN: "DE02120300000000202051", Unterschrieben: fmt.Sprintf("%d-01-01", jahr), Monatsbetrag: 20, Rechnungen: true})
+			IBAN: "DE02120300000000202051", Unterschrieben: fmt.Sprintf("%d-01-01", jahr), Monatsbetrag: 20, Rechnungen: n%2 == 0}) // Rechnungen mit Einzug und mit Überweisung
 	}
 	app.st.mu.Unlock()
 	muss("POST", fmt.Sprintf("/api/invoices/issue?year=%d", jahr), map[string]any{"ids": []string{}})

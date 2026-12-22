@@ -442,17 +442,17 @@ func TestBeispieldatenNichtUeberEigeneEinstellungen(t *testing.T) {
 func TestRechnungsMailRatenUndTeilzahlung(t *testing.T) {
 	r := &Rechnung{Jahr: 2025, Nummer: "100-1", Settings: Settings{VereinName: "KGV", IBAN: "DE00", Zahlungsziel: "2026-02-15"},
 		Paechter: Paechter{Name: "Erika"}, Result: Result{Gesamt: 300}}
-	_, text := rechnungsMail(r)
+	_, text := rechnungsMail(r, nil)
 	if !strings.Contains(text, "300,00 € bis zum 15.02.2026") {
 		t.Errorf("ohne Zahlung: %s", text)
 	}
 	r.BezahltAm, r.BezahltBetrag = "2026-02-01", fp(100)
-	_, text = rechnungsMail(r)
+	_, text = rechnungsMail(r, nil)
 	if !strings.Contains(text, "Rest von 200,00 €") {
 		t.Errorf("Teilzahlung: %s", text)
 	}
 	r.Ratenplan = []Rate{{Faellig: "2026-03-01", Betrag: 100}, {Faellig: "2026-04-01", Betrag: 200}}
-	_, text = rechnungsMail(r)
+	_, text = rechnungsMail(r, nil)
 	if !strings.Contains(text, "noch offen sind 200,00 €, die nächste Rate ist am 01.04.2026") {
 		t.Errorf("Ratenplan: %s", text)
 	}
@@ -481,7 +481,7 @@ func TestGutschriftSchreibenNachTeilzahlung(t *testing.T) {
 	s := defaultSettings()
 	rec := &Rechnung{Nummer: "100-1", Settings: s, Paechter: Paechter{Name: "Erika"}, Result: Result{Gesamt: 300},
 		BezahltAm: "2026-02-01", BezahltBetrag: fp(100), Gutschriften: []Gutschrift{{Nummer: "GS-100-1-1", Datum: "2026-02-10", Betrag: 50, Grund: "Zähler"}}}
-	pdf, err := buildGutschrift(s, rec.Paechter, rec, 0)
+	pdf, err := buildGutschrift(s, rec.Paechter, rec, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

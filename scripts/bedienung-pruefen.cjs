@@ -229,6 +229,36 @@ fall('Tabellendruck: Haken »Geprüft« bleibt sichtbar', async (p) => {
   assert(/✓/.test(r), 'kein Haken im Ausdruck');
 });
 
+fall('Zahlungen: Ratenplan und Lastschrift werden nicht wie gewöhnliche Rückstände gemahnt', async (p) => {
+  await geh(p, { tab: 'zahlungen' });
+  const r = await p.evaluate(async () => {
+    if (!(S.state.archive || []).some((e) => e.status === 'gueltig')) { await api('POST', '/api/invoices/issue', {}); await reload(); }
+    const offen = S.state.archive.filter((e) => e.status === 'gueltig' && e.gesamt > 100 && payOpen(e) === payTotal(e)).slice(0, 3);
+    if (offen.length < 3) throw new Error('zu wenige offene Rechnungen');
+    for (const e of S.state.archive) if (!offen.includes(e)) e.faellig = isoInTagen(30);
+    const [spaeter, rate, last] = offen;
+    spaeter.ratenplan = [{ faellig: isoInTagen(10), betrag: 40 }, { faellig: isoInTagen(40), betrag: payTotal(spaeter) - 40 }];
+    rate.ratenplan = [{ faellig: isoInTagen(-10), betrag: 40 }, { faellig: isoInTagen(40), betrag: payTotal(rate) - 40 }];
+    for (const e of [spaeter, rate]) e.faellig = ratenFaellig(e);
+    last.faellig = isoInTagen(-3); last.einzug = true;
+    S.payFilter = 'offen'; render();
+    const zeile = (e) => [...document.querySelectorAll('main table tbody tr')].find((t) => t.innerText.includes(e.nummer));
+    const alle = [...document.querySelectorAll('button')].find((b) => /^Alle überfälligen/.test(b.innerText));
+    alle.click();
+    return { gesperrt: zeile(spaeter).querySelector('input').disabled, gewaehlt: [...S.mahnSel].join(), rate: rate.id, lastschrift: zeile(last).innerText,
+      karten: [...document.querySelectorAll('.card.stat')].find((k) => /Überfällig/.test(k.innerText)).innerText, soll: eur(40 + payOpen(last)) };
+  });
+  gleich(r.gesperrt, true, 'Haken bei noch nicht fälliger Rate gesperrt');
+  gleich(r.gewaehlt, r.rate, 'nur die überfällige Rate ausgewählt');
+  assert(/per Lastschrift/.test(r.lastschrift), 'Hinweis »per Lastschrift« fehlt');
+  assert(r.karten.includes(r.soll), `Überfällig: ${r.karten} statt ${r.soll}`);
+  await p.locator('button', { hasText: 'Mahn-Vorschlag' }).click();
+  const zeilen = await p.locator('dialog[open] tbody tr').evaluateAll((l) => l.map((t) => [t.querySelector('input').checked, t.innerText]));
+  gleich(zeilen.length, 2, 'Zeilen im Vorschlag');
+  gleich(zeilen.filter((z) => z[0]).length, 1, 'angehakt');
+  assert(zeilen.some((z) => !z[0] && /per Lastschrift eingezogen/.test(z[1])), 'Lastschrift nicht erklärt');
+});
+
 // Ab hier mit zwei Jahren (macht den Jahreswechsel; deshalb am Ende)
 const jahreswechsel = (p) => p.evaluate(async () => { if (S.state.years.length < 2) { await api('POST', '/api/admin/jahreswechsel'); S.year = null; await reload(); } });
 

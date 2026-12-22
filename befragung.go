@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"strings"
 )
 
 // Mitgliederbefragung: Fragebogen zum Ausdrucken, Erfassungsbogen zum Auszählen und anonyme Auswertung.
@@ -362,13 +361,14 @@ func buildBefragung(s Settings, b Befragung, art string) ([]byte, error) {
 	return pdfBytes(pdf)
 }
 
-// befragungenImJahr liefert für das Versammlungspaket die Auswertungen des Jahres (nur Befragungen mit Bögen).
-func (a *App) befragungenImJahr(jahr int) []Befragung {
+// befragungenZwischen liefert für das Versammlungspaket die Auswertungen vom Berichtsjahr bis zur Versammlung (nur
+// Befragungen mit Bögen).
+func (a *App) befragungenZwischen(von, bis int) []Befragung {
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
 	var out []Befragung
 	for _, b := range a.st.d.Befragungen {
-		if b.Rueckgabe > 0 && (b.Datum == "" || strings.HasPrefix(b.Datum, yearKey(jahr))) {
+		if b.Rueckgabe > 0 && (b.Datum == "" || (jahrAusZeit(b.Datum) >= von && jahrAusZeit(b.Datum) <= bis)) {
 			out = append(out, b)
 		}
 	}

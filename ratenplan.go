@@ -36,6 +36,34 @@ func faelligAm(r *Rechnung) string {
 	return r.Ratenplan[len(r.Ratenplan)-1].Faellig
 }
 
+// faelligerBetrag ist, was an diesem Tag überfällig ist: ohne Plan der offene Betrag, mit Plan nur die Raten, deren
+// Termin vorbei ist, abzüglich der Zahlungen. Spätere Raten sind noch nicht geschuldet.
+func faelligerBetrag(r *Rechnung, heute string) float64 {
+	offen := openAmount(r)
+	if len(r.Ratenplan) == 0 {
+		return offen
+	}
+	summe := 0.0
+	for _, ra := range r.Ratenplan {
+		if ra.Faellig < heute {
+			summe += ra.Betrag
+		}
+	}
+	return min(offen, max(0, round2(summe-paidAmount(r))))
+}
+
+// ueberfaelligeRaten zählt die Raten, die an diesem Tag vorbei und noch nicht (ganz) bezahlt sind.
+func ueberfaelligeRaten(r *Rechnung, heute string) int {
+	n, summe, gezahlt := 0, 0.0, paidAmount(r)
+	for _, ra := range r.Ratenplan {
+		summe += ra.Betrag
+		if ra.Faellig < heute && summe > gezahlt+0.005 {
+			n++
+		}
+	}
+	return n
+}
+
 // ratenGeprueft prüft einen Plan gegen den Rechnungsbetrag und liefert die bereinigte Liste.
 func ratenGeprueft(raten []Rate, soll float64) ([]Rate, error) {
 	if len(raten) > ratenMax {
@@ -108,7 +136,8 @@ func (a *App) handleRatenplan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "faellig": faelligAm(x)})
 }
 
-// ratePasst: der Betrag deckt genau die nächste fällige Rate (nach schon Gezahltem und schon vorgeschlagenen Beträgen).
+// ratePasst: der Betrag deckt genau die nächste Rate oder mehrere auf einmal, etwa nach einer Mahnung über zwei Raten
+// (nach schon Gezahltem und schon vorgeschlagenen Beträgen).
 func ratePasst(r *Rechnung, schonVergeben, betrag float64) bool {
 	if len(r.Ratenplan) == 0 {
 		return false
@@ -118,13 +147,15 @@ func ratePasst(r *Rechnung, schonVergeben, betrag float64) bool {
 	for _, ra := range r.Ratenplan {
 		summe += ra.Betrag
 		if summe > gezahlt+0.005 {
-			return absf(round2(summe-gezahlt)-betrag) < 0.005
+			if absf(round2(summe-gezahlt)-betrag) < 0.005 {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// betragPasst: voller offener Betrag oder genau die nächste Rate.
+// betragPasst: voller offener Betrag oder genau die nächsten Raten.
 func betragPasst(r *Rechnung, schonVergeben, betrag float64) bool {
 	return absf(openAmount(r)-schonVergeben-betrag) < 0.005 || ratePasst(r, schonVergeben, betrag)
 }

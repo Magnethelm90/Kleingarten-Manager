@@ -117,7 +117,7 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 
 	// Rechnungen: überfällige Zahlungen, ausstehende Schlussrechnungen
 	heuteISO := heute.Format("2006-01-02")
-	ueberfaellig, summe, mahnFrist := 0, 0.0, 0
+	ueberfaellig, summe, mahnFrist, einziehen := 0, 0.0, 0, 0
 	hatRechnung := map[string]bool{}
 	for _, r := range s.d.Rechnungen {
 		if r.Status != statusGueltig {
@@ -130,15 +130,22 @@ func (s *Store) aufgabenLocked(heute time.Time) []aufgabe {
 			if n := len(r.Mahnungen); n > 0 && r.Mahnungen[n-1].Frist >= heuteISO {
 				continue // gemahnt, die Frist läuft noch
 			}
+			if s.rechnungsEinzugLocked(r, heute) != nil {
+				einziehen++ // der Pächter soll nicht überweisen: einziehen statt mahnen
+				continue
+			}
 			ueberfaellig++
-			summe += openAmount(r)
+			summe += faelligerBetrag(r, heuteISO) // mit Ratenplan nur die überfälligen Raten
 			if len(r.Mahnungen) > 0 {
 				mahnFrist++
 			}
 		}
 	}
 	if ueberfaellig > 0 {
-		add("warn", mehrzahl(ueberfaellig, "Rechnung überfällig", "Rechnungen überfällig"), fmt.Sprintf("Zusammen %s offen. Kontoauszug einlesen oder Mahnung erzeugen.", fmtEUR(round2(summe)))+mahnFristText(mahnFrist), "tab:zahlungen", "Zahlungen")
+		add("warn", mehrzahl(ueberfaellig, "Rechnung überfällig", "Rechnungen überfällig"), fmt.Sprintf("Zusammen %s überfällig. Kontoauszug einlesen oder Mahnung erzeugen.", fmtEUR(round2(summe)))+mahnFristText(mahnFrist), "tab:zahlungen", "Zahlungen")
+	}
+	if einziehen > 0 {
+		add("warn", mehrzahl(einziehen, "Rechnung per Lastschrift einziehen", "Rechnungen per Lastschrift einziehen"), "Das Zahlungsziel ist vorbei, der Einzug steht noch aus. Lastschrift-Lauf für die Jahresrechnungen erstellen.", "admin:sepa", "Lastschrift")
 	}
 	schluss := 0
 	for _, p := range s.d.Paechter {

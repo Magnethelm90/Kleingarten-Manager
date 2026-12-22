@@ -73,7 +73,8 @@ Erinnerungs-E-Mail geht als Blindkopie (Bcc) raus, damit keine Adressen offengel
 **Lastschrift (SEPA):** Für Mandate werden Kontoinhaber, IBAN, ggf. BIC, Mandatsreferenz und Unterschriftsdatum
 gespeichert (Rechtsgrundlage: Vertrag, Art. 6 Abs. 1 lit. b DSGVO). Mandate stehen in der Auskunft und werden beim
 endgültigen Löschen der Person entfernt. Die Lastschrift-Läufe sind Buchungsbelege: Sie bleiben bis zum Ende der
-Aufbewahrungsfrist und verlieren dann Namen und IBAN. Die Dateien für das Online-Banking liegen im Ordner
+Aufbewahrungsfrist und verlieren dann Namen und IBAN. Auf der Rechnung stehen zur Ankündigung des Einzugs die
+Mandatsreferenz und die letzten vier Stellen der IBAN; auch sie werden nach der Aufbewahrungsfrist entfernt. Die Dateien für das Online-Banking liegen im Ordner
 »Lastschriften« des Datenordners und können nach dem Hochladen gelöscht werden.
 
 **Vorauszahlungen:** Monatsbetrag und eingegangene Zahlungen je Pächter stehen in der Auskunft. Beim endgültigen

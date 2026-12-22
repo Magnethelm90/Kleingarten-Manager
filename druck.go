@@ -99,7 +99,7 @@ func (s *Store) druckItemsLocked(year int, alle bool) []invoiceItem {
 	sort.SliceStable(recs, func(i, j int) bool { return naturalLess(recs[i].Paechter.Mitgliedsnr, recs[j].Paechter.Mitgliedsnr) })
 	items := make([]invoiceItem, len(recs))
 	for i, r := range recs {
-		items[i] = invoiceItem{S: r.Settings, P: r.Paechter, A: r.Ablesung, R: r.Result}
+		items[i] = invoiceItem{S: r.Settings, P: r.Paechter, A: r.Ablesung, R: r.Result, E: r.Einzug}
 	}
 	return items
 }

@@ -15,7 +15,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Bedienung: `node scripts/bedienung-pruefen.cjs` tippt, speichert und klickt wirklich (~40 s). Für jeden behobenen Bedienfehler dort einen Fall ergänzen, der mit dem alten Stand (`KM_PROGRAMM=<altes Programm>`) scheitert.
 - `fallen_test.go` prüft die Fallen unten statisch (Sperre, `monateDazu`, Textausschnitte, `pdfBytes`, `dateiKopf`, Daten nach `Unlock`, `audit` vor dem Speichern, Listen in Einträgen). Schlägt er an: Code umstellen, keine Ausnahmen eintragen.
 - `pdf_rand_test.go` erzeugt jedes PDF mit den längsten erlaubten Texten und prüft mit `pdftotext -bbox` (poppler-utils) auf Text im Rand oder übereinander. Neue PDF-Routen oder Textfelder dort mit langen Werten füllen.
-- Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.2**. Neue Version nur auf Wunsch des Nutzers.
+- Version: `var appVersion` in `api.go`; Release = Tag `vX.Y.Z` (siehe `ENTWICKLUNG.md`). Aktuell **1.6.3**. Neue Version nur auf Wunsch des Nutzers.
 
 ## Code-Regeln
 - Idiomatisches Go (`gofmt`, Fehler mit Kontext). Keine neuen externen Bibliotheken ohne Rücksprache; das Programm lädt nichts von außen (CSP `default-src 'self'; img-src 'self' data:`), nur der Update-Check geht ins Internet.
@@ -72,6 +72,7 @@ Programm für Kleingartenvereine (Windows/macOS): Pächter, Zählerstände, Rech
 - Online-Demo (`demo/`, `start_wasm.go`): `main()` steht in `start_desktop.go`; nichts darf das Programm beenden (`programmBeenden`). Neue absolute Adressen in `web/*.js` (außer `/api/`, `/bilder/`) lässt `scripts/demo-bauen.sh` abbrechen – dort ergänzen oder relativ schreiben. Dateizugriffe laufen in der Demo über `demo/demo-fs.js`: nur absolute Pfade unter dem Datenordner.
 - Schreibt ein Test in ein Datenverzeichnis: immer `mktemp -d`, nie alte Ordner im Scratchpad (veraltete Daten, Mehrplatz-Sperre).
 - `zuZahlen`, `paidAmount`, `openAmount` sind immer positiv, auch bei Guthaben: das Vorzeichen kommt aus `Result.Gesamt`.
+- Rechnung mit `Einzug` (Lastschrift, `einzug.go`) bittet nicht um Überweisung: Ob heute noch eingezogen wird, sagt nur `rechnungsEinzugLocked` (Ratenplan, Rücklastschrift und Widerruf schließen es aus). Überfällig ist `faelligerBetrag`, nicht `openAmount`.
 - Eingefrorene Pächterlisten abgeschlossener Jahre enthalten auch Einträge aus dem Papierkorb: über `viewLocked`/`aktivePaechter` lesen. Verweise auf ersetzte Rechnungen (Lastschrift, Zahlung) auf die gültige umlenken.
 - PNG vor dem Umwandeln in JPEG auf Weiß legen (`draw.Over`), sonst werden durchsichtige Stellen schwarz.
 - Titel und Fußzeilen mit Vereinsname, Gartennummer oder Zählernummer immer über `passendKlein`/`passendKleinStil` (bis 120, 20 und 40 Zeichen).
