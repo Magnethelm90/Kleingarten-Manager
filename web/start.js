@@ -256,6 +256,7 @@ const NEUERUNGEN = [
     'Bilder mit durchsichtigen Stellen bekommen einen weißen statt schwarzen Hintergrund; gespiegelte Handyfotos stehen richtig herum.',
     'Beispieldaten lassen sich nur laden, wenn wirklich noch nichts eingetragen ist. Beim Entfernen bleibt »Alles nur mit Anmeldung« eingeschaltet.',
     'Der Papierkorb leert sich nach 30 Tagen auch dann, wenn ihn niemand öffnet.',
+    'Die Anleitung nennt die Knöpfe so, wie sie im Programm heißen. Online-Demo: Hartes Neuladen und mehrere offene Tabs klappen.',
   ] },
   { version: '1.6.2', punkte: [
     'Sicherheit: gebaut mit Go 1.26.12, das fünf bekannte Lücken beim Datenaustausch und beim Hochladen von Dateien schließt.',

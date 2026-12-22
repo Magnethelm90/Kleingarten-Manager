@@ -270,7 +270,7 @@ Zum Umziehen auf einen anderen Rechner einfach den ganzen Ordner kopieren.
 ### macOS
 
 Die heruntergeladene ZIP-Datei öffnen (Doppelklick) und `Kleingarten-Manager.app` in den Programme-Ordner ziehen
-(läuft auf Apple Silicon und Intel). Die Daten liegen unter `~/Library/Application Support/Kleingarten-Manager/`.
+(läuft ab macOS 12 auf Apple Silicon und Intel). Die Daten liegen unter `~/Library/Application Support/Kleingarten-Manager/`.
 
 **Beim allerersten Start** hält macOS die App an, weil sie nicht über den App Store kommt
 („… wurde nicht geöffnet“ bzw. „nicht verifizierter Entwickler“). Das ist einmalig:
@@ -311,7 +311,7 @@ Dann einmal im Programm **Terminal** eingeben:
 - Das Programm sendet nichts ins Internet. Nur »Nach Updates suchen« fragt auf Knopfdruck bei GitHub nach einer
   neuen Version.
 
-Sicherheitslücken bitte nicht öffentlich melden, sondern direkt an den Autor.
+Sicherheitslücken bitte nicht öffentlich melden, sondern vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben.
 
 ## Rechtliche Hinweise
 

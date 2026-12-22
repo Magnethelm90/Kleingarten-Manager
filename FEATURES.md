@@ -69,7 +69,7 @@ Schreibweise: **Menü › Reiter** = Fundstelle in der Oberfläche; `datei.go` =
 - Passwort, »Alles nur mit Anmeldung«, Mehrplatz-Sperre ohne Cloud, Abgleich zweier Rechner per USB-Stick, Änderungsprotokoll, Einstellungs-Verlauf (zurücknehmbar) (`sperre.go`, `einstellungsverlauf.go`).
 - Getrennte Fehlversuchs-Sperren für Admin und Kassenprüfer, Passwortprüfung außerhalb der Datensperre (`fehlversuche` in `api.go`); Download-Dateinamen mit Umlauten nach RFC 6266 (`dateiKopf` in `pdfhelfer.go`).
 - Datumsvorschlag im gewählten Jahr für Ausgaben und Barkasse (`datumImJahr` in `web/zahlungen.js`), Rückfrage bei Ausgaben mit anderem Jahr, Barkasse nur mit Buchungen des eigenen Jahres (`barkasse.go`).
-- Online-Demo im Browser: Programm als WebAssembly mit Beispieldaten, Dateisystem im Arbeitsspeicher, Service Worker für `api/…` (`start_wasm.go`, `demo/`, `scripts/demo-bauen.sh`, `.github/workflows/pages.yml`); Link auf der Projektseite (`docs/index.html`) und im `README.md`.
+- Online-Demo im Browser: Programm als WebAssembly mit Beispieldaten, Dateisystem im Arbeitsspeicher, Service Worker für `api/…`, mehrere Tabs getrennt (`start_wasm.go`, `demo/`, `scripts/demo-bauen.sh`, `.github/workflows/pages.yml`); Link auf der Projektseite (`docs/index.html`) und im `README.md`.
 - Scheitert das Speichern, kehrt der Speicher zum zuletzt gespeicherten Stand zurück (`saveLocked`/`zuruecksetzenLocked`, `gespeichert` in `store.go`).
 - Abgleich prüft übernommene Termine, Beschlüsse, Mängel und Spenden mit `cleanTermin`, `cleanBeschluss`, `cleanMangel`, `cleanSpende` (`abgleich.go`); `writeJSON` meldet nicht darstellbare Antworten (NaN/Inf) als Fehler statt leer (`api.go`).
 - Prüfspur der Kasse: Zahlungen (`rechnungen.go`, `zahlungsText`) und Ausgaben samt Belegen und Prüfhaken (`auswertung.go`, `ausgabeKurz`) im Änderungsprotokoll; Prüfhaken fällt bei inhaltlicher Änderung weg; ersetzte Rechnungen nehmen keine Zahlung an; beim Neu-Ausstellen wird der tatsächlich gezahlte Betrag übernommen, Gutschriften festgeschrieben (`zahlungFestschreiben` in `gutschrift.go`); Kontoauszug, Lastschrift, Beitragsübersicht, Excel »Zahlungen« und Rechnungs-E-Mail rechnen nach Gutschriften; Protokoll auch für Anfangsbestand, Versorgerwerte und Ausstellen; Änderungsprotokoll mit 5000 Einträgen (`maxAuditLog` in `store.go`).
@@ -86,5 +86,4 @@ Schreibweise: **Menü › Reiter** = Fundstelle in der Oberfläche; `datei.go` =
 Luftbild/WMS, Gartenschild/Mitgliedsausweis, Tastenkürzel, Kautions-Feld.
 
 ## Bekannte Lücken / Ideen (nicht verbindlich)
-- Cockpit-Hinweis »Wasserschwund« öffnet die eingeklappte Karte `kb-schwund` nicht selbst.
 - Klick-Zufallstest klickt in Handy-Breite nicht (Menü eingeklappt).

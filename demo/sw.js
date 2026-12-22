@@ -5,12 +5,15 @@
 
 const BASIS = new URL('./', self.registration.scope).pathname; // z. B. /Kleingarten-Manager/demo/
 const OHNE_INHALT = new Set([101, 204, 205, 304]);
-let programm = null; // Tab, in dem das Programm läuft
+let programm = null; // zuletzt bedienter Tab, in dem das Programm läuft
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('message', (e) => {
-  if (e.data && e.data.typ === 'programm' && e.source) programm = e.source.id;
+  if (!e.data) return;
+  if (e.data.typ === 'programm' && e.source) programm = e.source.id;
+  // Nach hartem Neuladen (Strg+Umschalt+R) hat der Tab keinen Service Worker: wieder übernehmen
+  if (e.data.typ === 'uebernehmen') e.waitUntil(self.clients.claim());
 });
 
 self.addEventListener('fetch', (e) => {
@@ -19,7 +22,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(weiterleiten(e, url));
 });
 
-// Tab mit dem Programm finden: der anfragende Tab selbst, der zuletzt gemeldete oder sonst irgendein Demo-Tab
+// Tab mit dem Programm finden: der anfragende Tab selbst, sonst (Vorschau-Rahmen, neues Fenster) der zuletzt bediente –
+// so sieht jeder Tab seine eigenen Daten –, notfalls irgendein Demo-Tab.
 async function programmTab(e) {
   const istDemo = (c) => c && c.type === 'window' && new URL(c.url).pathname.startsWith(BASIS) && !new URL(c.url).pathname.startsWith(BASIS + 'api/');
   if (e.clientId) {
@@ -31,7 +35,7 @@ async function programmTab(e) {
     if (c) return c;
   }
   const alle = await self.clients.matchAll({ type: 'window' });
-  return alle.find(istDemo) || null;
+  return alle.find((c) => istDemo(c) && c.frameType !== 'nested') || null;
 }
 
 function antwortJSON(status, text) {

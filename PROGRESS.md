@@ -1,68 +1,43 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 13.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht; Änderungen für 1.6.3 vorbereitet, vollständige Durchsicht abgeschlossen) · Branch `claude/github-improvements-pi59o5`
+Stand: 22.12.2026 · Version 1.6.2 (Release `v1.6.2` veröffentlicht; Änderungen für 1.6.3 vorbereitet) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
-- Vollständige Durchsicht aller Go-Dateien, Plattform- und Demo-Dateien, Skripte und Workflows; Frontend über Fehlerklassen-Suche, ESLint und Browser-Durchlauf. Abgeschlossen (Commits `d0e0c57` … `ed54249`).
+- Zweite vollständige Prüfung: Oberfläche (`web/`), alle Go-Dateien, Online-Demo, Skripte, Workflows, Dokumentation und Anleitungstexte. Abgeschlossen (Commits ab `7d0431b`).
 
 ## Zuletzt erledigt
 - Neue Prüfhelfer:
-  - `fallen_test.go`: drei neue Regeln. `TestFalleDatenNachSperre` (Alias-Analyse: Zeiger/Slices/Maps aus den Daten nach `Unlock`), `TestFalleProtokollVorSpeichern` (`audit` vor dem Speichern), `TestFalleListenInEintraegen` (Listen/Maps in Einträgen nur kopieren).
-  - `pdf_rand_test.go` (neu): füllt alle Bereiche mit den längsten erlaubten Texten (inkl. Pächterwechsel, SEPA, Rechnungen, Gutschrift, Warteliste, Gemeinnützigkeit, Aushang, Brieftext-Proben) und erzeugt jedes PDF aller GET-Routen. Meldet Text unter der Seite.
-  - `pdf_woerter_test.go` (neu): prüft mit `pdftotext -bbox` jedes Wort auf Rand und Überdeckung. Die CI installiert dafür `poppler-utils` (`.github/workflows/ci.yml`).
-- Behoben (Auswahl; jeweils mit Regressionstest, der mit altem Code fehlschlägt):
-  - PDFs:
-    - Lange Texte laufen über `fliesstext` auf die nächste Seite (Beschlussbuch, Rundschreiben, Protokoll, Befragung, Vereinsmappe, Haushaltsplan, Übergabeprotokoll, Mängelschreiben, Warteliste-Briefe).
-    - Gruß und Unterschrift brechen um; einzeilige Felder nutzen `passendKlein`.
-    - Fußzeile im Querformat liegt auf der Seite.
-    - Stimmzettel: Kästchen überlappten ab sieben Zeilen.
-    - Einheitspreise werden über `fmtPreis` mit bis zu vier Nachkommastellen gedruckt.
-  - Daten und Sperre:
-    - Mahnung, ICS, Mängel, Ämter, Kündigung, SEPA, Inventar, Gutschrift und Rundschreiben ändern Listen und Maps nur noch per Copy-on-write.
-    - Der Wartungs-Check liest den Datenordner ohne Sperre.
-    - `audit` steht vor dem Speichern; Dateien werden erst nach erfolgreichem Speichern gelöscht.
-  - Fachliches:
-    - Kündigungsfrist über den Jahreswechsel.
-    - Gutschrift- und E-Mail-Texte nach Teilzahlung oder Ratenplan.
-    - Fristenkalender nur mit offenem Betrag.
-    - Abgleich bucht Einsatzstunden und prüft sie.
-    - Handy-Ablesung ohne Stromfeld.
-    - Termin aus dem Papierkorb kommt mit seinen Stunden zurück.
-    - Beispieldaten überschreiben keine eigenen Einstellungen.
-    - Startjahr übernimmt Einsatzstunden.
-    - Nutzungsschätzung zählt nur den jetzigen Pächter.
-    - Wiederherstellen behält die Passwörter.
-    - SEPA: TARGET2-Feiertage; IBAN eines genutzten Mandats ist gesperrt; Lastschrift- und Kontoauszug-Buchungen stehen im Protokoll.
-    - Jahresmeldung: Verbandsbeitrag ohne Schlussrechnungen.
-    - Pflegeplan: Titel mit Umlauten (`len` hatte Bytes gezählt).
-    - Import: berechnete Umlage-Spalte.
-    - Windows: feste MIME-Typen.
-    - Suche nach Bereichen.
-    - Demo: `recover` deckt auch `NewRequest` ab.
+  - `scripts/bedienung-pruefen.cjs`: bedient die Oberfläche im Browser (tippen, speichern, Doppelklick, gescheiterter Upload, Jahr- und Größenwechsel).
+  - `zweite_pruefung_test.go`, `jahr_vergleich_test.go`, `sicherung_fremd_test.go`, `zahlen_test.go`: Regressionstests, gegen den alten Stand `eb4f247` gegengeprüft.
+  - `pdf_rand_test.go`: zusätzlich 120 Zeichen Vereinsname, 20-stellige Gartennummer, Lageplan mit Bild, Objekten und Quellenvermerk.
+- Behoben (Auswahl; vollständig unter NEUERUNGEN 1.6.3 in `web/start.js`):
+  - Oberfläche: Zählerstände bei Gärten ohne Strom, Kassenbestand nach Buchungen, doppeltes Anlegen, große Anzeige, Tausenderpunkt, laufendes Jahr in Einstellungen und Pächterwechsel.
+  - Geld: Guthaben und Teilzahlungen in Jahresabrechnung und Statistik, Neu-Ausstellen bezahlter Rechnungen, Lastschrift (Ratenplan, Monat, Rückgabe), Kontoauszug (gleiche Zahlungen, Soll/Haben), Vorauszahlung ab Übergabemonat, Haushalts-Ist.
+  - Daten: Import (leere Zellen, Titelzeile, Warnungen), Abgleich, Papierkorb-Aufräumen beim Start, Einsatzstunden Ausgeschiedener, Beispieldaten nur in leere Bestände.
+  - PDFs und Bilder: lange Vereinsnamen, Lageplan-Beschriftungen, durchsichtige PNG, gespiegelte Fotos.
+  - Online-Demo: hartes Neuladen hing, Ladeanzeige stimmte bei gepackter Auslieferung nicht, zweiter Tab zeigte Daten des anderen (`demo/sw.js`, `demo/demo-start.js`).
+  - Release: Mac-App verlangt jetzt macOS 12 (Mindestversion von Go 1.26); PDF-Prüfung wortgenau auch im Release-Lauf.
+  - `.gitignore`: weitere Ordner mit Vereinsdaten. Anleitung, README, ENTWICKLUNG an echte Knopfnamen und Abläufe angepasst.
 - Go-Dateien:
-  - Neu: `pdf_rand_test.go`, `pdf_woerter_test.go`.
-  - Geändert: `abgleich.go`, `ablesebogen.go`, `ablesung_handy.go`, `ablesung_handy_seite.go`, `aemter.go`, `aufnahmeantrag.go`, `auswertung.go`, `barkasse.go`, `befragung.go`, `berichte_pdf.go`, `datenschutz.go`, `demo.go`, `druck.go`, `email.go`, `fallen_test.go`, `fehlersuche_test.go`, `fristenkalender.go`, `gartenakte.go`, `gutschrift.go`, `importexport.go`, `inventar.go`, `jahresmeldung.go`, `kontoauszug.go`, `kuendigung.go`, `lagekarte.go`, `maengel.go`, `maengel_liste.go`, `model.go`, `neuverein.go`, `nutzung.go`, `pachtgrenze.go`, `pachtvertrag.go`, `papierkorb.go`, `pdf.go`, `pdfhelfer.go`, `pruefung.go`, `rechnungen.go`, `rundschreiben.go`, `sepa.go`, `sepa_pdf.go`, `sepa_test.go`, `sicherung.go`, `sitzung.go`, `start_wasm.go`, `statisch.go`, `stundenkonto.go`, `suche.go`, `termine.go`, `vereinsakte.go`, `vereinsmappe.go`, `versammlung.go`, `verwaltung.go`, `verwaltung_test.go`, `wahl.go`, `wahl_test.go`, `warteliste_brief.go`, `wartung.go`, `wartungsplan.go`, `wechsel.go`, `zaehlerzettel.go`, `zuwendung.go`.
-- Weitere Dateien: `web/start.js` (NEUERUNGEN 1.6.3), `web/verwaltung.js` (Bankfeiertage, Kündigungsfrist), `FEATURES.md`, `CLAUDE.md` (neue Fallen), `DATENSCHUTZ.md`, `.github/workflows/ci.yml`.
-- Zuletzt geprüft und grün:
-  - `gofmt`, `go vet` (auch wasm), `go test ./...` (~55 s), `go test -race ./...`.
-  - staticcheck (ohne Befund), deadcode (nur `externalURLAllowed`), govulncheck.
-  - ESLint über `web/*.js`, Zufallstest Seeds 1–10, Demo-Bau.
-  - Browser-Durchlauf mit und ohne Beispieldaten.
+  - Neu: `jahr_vergleich_test.go`, `sicherung_fremd_test.go`, `zahlen_test.go`, `zweite_pruefung_test.go`.
+  - Geändert: `abgleich.go`, `ablesebogen.go`, `ablesung_handy_seite.go`, `abschluss.go`, `aemter.go`, `aufgaben.go`, `aushang.go`, `auswertung.go`, `befragung.go`, `beitragskonto.go`, `datenschutz.go`, `demo.go`, `druck.go`, `ehrenamt.go`, `eichung.go`, `einsatz.go`, `email.go`, `erinnerung.go`, `freiervorschlag.go`, `gartenakte.go`, `gutschrift.go`, `gutschrift_test.go`, `importexport.go`, `inventar.go`, `jahresabrechnung.go`, `jahresbericht.go`, `jahresmeldung.go`, `kassenvorlagen.go`, `kontoauszug.go`, `kontolernen.go`, `lagekarte.go`, `lageplan.go`, `maengel.go`, `maengel_foto.go`, `maengel_liste.go`, `main.go`, `mitgliederliste.go`, `pachtvertrag.go`, `papierkorb.go`, `pdf.go`, `pdf_rand_test.go`, `pruefung.go`, `rechnungen.go`, `saisonliste.go`, `satzungsfristen.go`, `schwund.go`, `sepa.go`, `sepa_pdf.go`, `sitzung.go`, `spenden.go`, `statistik.go`, `store.go`, `suche.go`, `termine.go`, `vereinsakte.go`, `vereinsmappe.go`, `versammlung.go`, `verwaltung.go`, `vorauszahlung.go`, `wahl.go`, `warteliste_brief.go`, `wartungsplan.go`, `wechsel.go`, `xlsx.go`, `zaehlerzettel.go`.
+- Zuletzt geprüft und grün: `gofmt`, `go vet` (auch wasm), 372 Tests, Race-Test, staticcheck, deadcode (nur `externalURLAllowed`), govulncheck, ESLint, Zufallstest Seeds 21–24, beide Browser-Skripte, Demo-Bau mit Browser-Test.
 
 ## Offene Bugs / Fehlgeschlagene Tests
 - Keine Compiler-Fehler, keine fehlschlagenden Tests.
+- HawkScan nicht gelaufen: `hawk` ist nicht installiert, kein Docker-Dienst, kein `HAWK_API_KEY`.
 - Fragen an den Nutzer (bewusst nicht geändert):
-  - Das Versammlungspaket nimmt `Settings.Jahr` für Jahresbericht und Kassenprüfung. Bei einer Versammlung im März nach dem Jahreswechsel ist vermutlich das abgeschlossene Vorjahr gemeint.
-  - Mahnung bei Ratenplan: Sie fordert den ganzen offenen Rest (auch im GiroCode), obwohl nur eine Rate fällig war.
-  - Mahnung und Gutschrift gehen an die eingefrorene Anschrift der Rechnung, nicht an eine neue Anschrift.
-- `pdf_woerter_test.go` läuft nur mit `pdftotext` (sonst nur die einfache Prüfung). Einzelne Zeichen (Lageplan-Symbole) sind von der Überdeckungsprüfung ausgenommen.
+  - Versammlungspaket nach dem Jahreswechsel: abgeschlossenes Vorjahr statt `Settings.Jahr`?
+  - Mahnung bei Ratenplan: nur überfällige Raten statt des ganzen Rests?
+  - Mahnung und Gutschrift an die aktuelle statt an die eingefrorene Anschrift?
+  - Rechnung und E-Mail bei Lastschriftmandat für Rechnungen: »wird eingezogen« statt »bitte überweisen«?
 - Unverändert:
-  - Die Cockpit-Warnung »Wasserschwund« öffnet `kb-schwund` nicht.
+  - `pdf_woerter_test.go` läuft nur mit `pdftotext`; einzelne Zeichen sind von der Überdeckungsprüfung ausgenommen.
   - Der Lageplan ist am Handy breiter als der Bildschirm (gewollt).
   - Nach gescheitertem Speichern kann eine neu geschriebene Datei als Waise liegen bleiben.
+  - Der macOS-Bau läuft nur bei Pull Requests und Releases; er ließ sich hier nicht prüfen.
   - Tags und Releases kann die Sitzung nicht anlegen (403).
 
 ## Nächster Schritt
-- Den Nutzer zu den drei Fragen oben entscheiden lassen.
-- Auf Wunsch des Nutzers: Version 1.6.3 (`appVersion` in `api.go`) und Release; der `NEUERUNGEN`-Eintrag liegt bereit.
-- Nach dem nächsten CI-Lauf prüfen, ob die Installation von poppler-utils klappt und die PDF-Prüfung in der CI wortgenau läuft.
+- Den Nutzer die vier Fragen entscheiden lassen.
+- Auf Wunsch: Version 1.6.3 (`appVersion` in `api.go`) und Release; der `NEUERUNGEN`-Eintrag liegt bereit.

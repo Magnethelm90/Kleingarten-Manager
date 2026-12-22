@@ -594,3 +594,83 @@ func TestGutschriftGrundBeiLoeschung(t *testing.T) {
 		t.Errorf("Grund nach der Löschung: %q", r.Gutschriften[0].Grund)
 	}
 }
+
+// Eine Rechnung über 0 € ist kein Guthaben, das »überwiesen« wird.
+func TestRechnungUeberNull(t *testing.T) {
+	s, p, a := rechnungFixture()
+	a.Abschlag += calculate(s, p, a).Gesamt // genau vorausbezahlt
+	r := calculate(s, p, a)
+	if r.Gesamt != 0 {
+		t.Fatalf("Gesamt %.2f statt 0", r.Gesamt)
+	}
+	pdf, err := buildInvoice(s, p, a, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if txt := pdfAlsText(t, pdf); !strings.Contains(txt, "Rechnung ist ausgeglichen") {
+		t.Errorf("Hinweis »ausgeglichen« fehlt: %s", txt)
+	}
+}
+
+// Auch abgelaufene Spenden und Lastschrift-Läufe zählen zu den Unterlagen, die bereinigt werden können.
+func TestDatenschutzInfoZaehltSpendenUndLaeufe(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vor := st.datenschutzInfoLocked(2040).FaelligJahre
+	st.d.Spenden = []Spende{{ID: "a", Datum: "2026-05-01"}, {ID: "b", Datum: "2026-05-01", BestaetigtAm: "2030-01-01"}}
+	st.d.Lastschriften = []LastschriftLauf{{ID: "l", Faellig: "2026-05-04"}}
+	if n := st.datenschutzInfoLocked(2040).FaelligJahre - vor; n != 2 {
+		t.Errorf("%d statt 2", n)
+	}
+}
+
+// Die Auskunft über Mitglied 5-20 darf keine Protokollzeilen von Mitglied 15-20 enthalten.
+func TestAuskunftNurEigeneMitgliedsnummer(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.d.Paechter = []Paechter{{ID: "p1", Mitgliedsnr: "5-20", Name: "Erika Muster"}}
+	st.d.AuditLog = []AuditEntry{{Aktion: "Pächter 15-20 Meier geändert"}, {Aktion: "Pächter 5-20 (alter Name) geändert"}}
+	a, ok := st.auskunftLocked("p1")
+	if !ok || len(a.Protokoll) != 1 || !strings.Contains(a.Protokoll[0].Aktion, " 5-20 ") {
+		t.Errorf("%v", a.Protokoll)
+	}
+}
+
+// Wer den Garten im Juli übernommen hat, schuldet keine Raten für Januar bis Juni.
+func TestVorauszahlungAbUebergabe(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := st.d.Settings.Jahr
+	st.d.Paechter = []Paechter{{ID: "p1", Gartennr: "1", Name: "Erika Muster"}}
+	st.d.VorauszahlungSoll = map[string]float64{"p1": 20}
+	st.d.GartenHistorie = []GartenEintrag{{Gartennr: "1", PaechterID: "p1", Seit: fmt.Sprintf("%d-07-01", j), Vergeben: true}}
+	z := st.vzAnsichtLocked(j, time.Date(j, 12, 31, 12, 0, 0, 0, time.Local)).Zeilen[0]
+	if z.Faellig != 120 || z.Monate[5] != -1 || z.Monate[6] != 0 {
+		t.Errorf("fällig %.2f, Monate %v", z.Faellig, z.Monate)
+	}
+}
+
+// Eine Spende aus einem abgeschlossenen Jahr lässt sich berichtigen und bleibt in ihrem Kassenbericht.
+func TestSpendeImAbgeschlossenenJahr(t *testing.T) {
+	a, h := newTestApp(t)
+	j := a.st.d.Settings.Jahr
+	sp := map[string]any{"datum": fmt.Sprintf("%d-03-01", j), "jahr": j, "betrag": 50, "name": "Erika Muster", "strasse": "Weg 1", "plzOrt": "12345 Ort"}
+	mussOK(t, do(h, "POST", "/api/admin/spenden", sp))
+	id := a.st.d.Spenden[0].ID
+	mussOK(t, do(h, "POST", "/api/admin/jahreswechsel", nil))
+	sp["strasse"] = "Weg 2"
+	mussOK(t, do(h, "PUT", "/api/admin/spenden/"+id, sp))
+	if x := a.st.d.Spenden[0]; x.Jahr != j || x.Strasse != "Weg 2" {
+		t.Errorf("%+v", x)
+	}
+	mussOK(t, do(h, "POST", "/api/admin/spenden", sp))
+	if x := a.st.d.Spenden[1]; x.Jahr != j+1 {
+		t.Errorf("neue Spende im abgeschlossenen Jahr %d gebucht", x.Jahr)
+	}
+}

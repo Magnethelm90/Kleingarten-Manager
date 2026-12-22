@@ -11,8 +11,8 @@ Wer das Programm nur nutzt, braucht nichts davon – die fertigen Dateien gibt e
 - **Oberfläche** in `web/` (HTML, CSS, JavaScript ohne Framework), wird ins Programm eingebettet und in einem eigenen
   Fenster angezeigt (Windows: WebView2, macOS: WebKit, Paket `webview/webview_go`).
 - Der eingebaute Webserver lauscht nur auf `127.0.0.1`.
-- Die Illustrationen in `web/bilder/` (Garten, Laube, Gießkanne, Beet, Baum, Sonnenblumen) sind mit Blender
-  gerendert; das Skript dazu liegt in `docs/blender/szene.py`.
+- Die Strichzeichnungen in `web/bilder/` (Garten, Laube, Baum, Zähler, Rechnung, Liste) sind SVG-Dateien; Kopien für
+  README und Projektseite liegen in `docs/bilder/`.
 - Der 3D-Lageplan (`web/lageplan3d.js`) nutzt three.js 0.170 (MIT-Lizenz), das unverändert unter
   `web/vendor/three/` liegt; nur der Import in `OrbitControls.js` zeigt auf die lokale Datei. Es wird nichts aus
   dem Internet geladen.
@@ -51,12 +51,13 @@ die passende aus. Wie das Bündel genau aussieht, steht in `.github/workflows/re
 
 ## Prüfungen
 
-Bei jedem Push auf `main` und bei jedem Pull Request prüft GitHub Actions:
+Bei jedem Push (alle Branches) und bei jedem Pull Request prüft GitHub Actions:
 
 - Formatierung (`gofmt`), `go vet` und alle Tests (`go test ./...`)
 - bekannte Sicherheitslücken in Go und den verwendeten Paketen mit
   [govulncheck](https://go.dev/doc/security/vuln/), dem Prüfprogramm des Go-Teams
-- den Bau des Windows- und des macOS-Programms; die Dateien liegen beim jeweiligen Lauf unter »Artifacts«
+- den Bau der Online-Demo und des Windows-Programms (die `.exe` liegt beim jeweiligen Lauf unter »Artifacts«); das
+  macOS-Programm wird nur bei Pull Requests und beim Start von Hand gebaut
 
 Lokal reicht meist `go vet ./... && go test ./...`. Für die Eingabeprüfung gibt es zusätzlich Fuzz-Tests, z. B.
 `go test -run '^$' -fuzz FuzzTerminKalenderUndAushang -fuzztime 30s`.
@@ -129,4 +130,4 @@ Versionsnummer unten an und findet neue Versionen über »Nach Updates suchen«.
   ist »Nach Updates suchen«, und die nur auf Knopfdruck.
 - Die Datendatei enthält personenbezogene Daten und gehört nicht in ein Repository (`.gitignore` schließt sie aus).
 
-Sicherheitslücken bitte nicht öffentlich als Issue melden, sondern direkt an den Autor.
+Sicherheitslücken bitte nicht öffentlich als Issue melden, sondern vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben.
