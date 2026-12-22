@@ -273,7 +273,7 @@ func (s *Store) mirrorToSecondary(name string, data []byte) {
 	s.zweiteVersuch = time.Now()
 	err := os.MkdirAll(dir, 0o700)
 	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, name), data, 0o600)
+		err = schreibeAtomar(filepath.Join(dir, name), data, 0o600)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Sicherung konnte nicht in den zweiten Ordner geschrieben werden:", err)
@@ -369,12 +369,14 @@ func (s *Store) gartenSchliessen(id, bis string) {
 	}
 }
 
-// gartenWiederOeffnen macht eine Schließung rückgängig (Papierkorb wiederhergestellt).
+// gartenWiederOeffnen macht eine Schließung rückgängig (Papierkorb wiederhergestellt). Nur der jüngste Abschnitt:
+// Hat der Pächter am selben Tag vorher den Garten gewechselt, bleibt der alte Abschnitt beendet.
 func (s *Store) gartenWiederOeffnen(id, bis string) {
-	for i := range s.d.GartenHistorie {
+	for i := len(s.d.GartenHistorie) - 1; i >= 0; i-- {
 		e := &s.d.GartenHistorie[i]
 		if e.PaechterID == id && e.Bis == bis {
 			e.Bis = ""
+			return
 		}
 	}
 }
@@ -462,8 +464,12 @@ func (s *Store) letzteSicherungMitName() (time.Time, string) {
 	var newest time.Time
 	var name string
 	for _, e := range entries {
+		// fremde Dateien (.DS_Store vom Mac, von Hand Hineinkopiertes) sind keine Sicherungen
+		if !istSicherung(e.Name()) {
+			continue
+		}
 		info, err := e.Info()
-		if err != nil {
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
 		if info.ModTime().After(newest) {
@@ -520,8 +526,13 @@ func (s *Store) dailyBackup() {
 		}
 		return
 	}
-	_ = os.WriteFile(name, old, 0o600)
-	raeumeSicherungenAuf(dir)
+	// ganz oder gar nicht: eine halbe Sicherung (Platte voll) gälte den Tag über als erledigt; ältere Sicherungen
+	// werden nur weggeräumt, wenn die neue wirklich da ist
+	if err := schreibeAtomar(name, old, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, "Tagessicherung konnte nicht geschrieben werden:", err)
+	} else {
+		raeumeSicherungenAuf(dir)
+	}
 	s.mirrorToSecondary(base, old)
 }
 
@@ -608,8 +619,11 @@ func (s *Store) snapshotBackup(label string) {
 		return
 	}
 	name := fmt.Sprintf("%s%s-%s.json", backupPrefix, time.Now().Format("2006-01-02_150405"), label)
-	_ = os.WriteFile(filepath.Join(dir, name), old, 0o600)
-	raeumeSicherungenAuf(dir)
+	if err := schreibeAtomar(filepath.Join(dir, name), old, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, "Sicherung konnte nicht geschrieben werden:", err)
+	} else {
+		raeumeSicherungenAuf(dir)
+	}
 	s.mirrorToSecondary(name, old)
 }
 
@@ -631,7 +645,9 @@ func (s *Store) viewLocked(year int) (yearView, bool) {
 	v := yearView{Jahr: year, Ablesungen: j.Ablesungen}
 	if j.Abgeschlossen && j.Settings != nil {
 		v.Settings = *j.Settings
-		v.Paechter = j.Paechter
+		// Wer schon vor dem Jahreswechsel im Papierkorb lag, steht mit in der Kopie, zählte aber im laufenden Jahr
+		// nicht mit – und darf auch danach nicht wieder in den Berichten auftauchen.
+		v.Paechter = aktivePaechter(j.Paechter)
 		v.ReadOnly = true
 	} else {
 		v.Settings = s.d.Settings
@@ -640,9 +656,8 @@ func (s *Store) viewLocked(year int) (yearView, bool) {
 	return v, true
 }
 
-// aktivePaechter blendet Pächter im Papierkorb aus dem laufenden Jahr aus.
-// Abgeschlossene Jahre sind davon nicht betroffen: sie zeigen weiterhin die
-// eingefrorene Kopie von damals, egal ob der Pächter inzwischen gelöscht wurde.
+// aktivePaechter blendet Pächter im Papierkorb aus. In abgeschlossenen Jahren zählt der Stand beim Jahreswechsel
+// (eingefrorene Kopie), egal ob der Pächter seither gelöscht wurde.
 func aktivePaechter(all []Paechter) []Paechter {
 	out := make([]Paechter, 0, len(all))
 	for _, p := range all {

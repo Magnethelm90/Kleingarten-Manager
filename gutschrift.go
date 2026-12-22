@@ -241,6 +241,10 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 	y += 14
 
 	bezahlt := paidAmount(rec)
+	bis := "bis zum " + germanDate(s.Zahlungsziel)
+	if s.Zahlungsziel < g.Datum { // das alte Zahlungsziel ist schon vorbei
+		bis = "umgehend"
+	}
 	var hinweis string
 	switch {
 	case rec.BezahltAm != "" && bezahlt > nachher+0.004:
@@ -248,11 +252,11 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 	case nachher <= 0.004:
 		hinweis = "Damit ist die Rechnung ausgeglichen. Es ist nichts mehr zu zahlen."
 	case bezahlt > 0.004: // Teilzahlung: nur der Rest ist noch zu überweisen
-		hinweis = fmt.Sprintf("Bereits eingegangen sind %s. Bitte überweisen Sie nur noch den Rest von %s bis zum %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
-			fmtEUR(bezahlt), fmtEUR(round2(nachher-bezahlt)), germanDate(s.Zahlungsziel), s.BankName, s.IBAN, rec.Nummer)
+		hinweis = fmt.Sprintf("Bereits eingegangen sind %s. Bitte überweisen Sie nur noch den Rest von %s %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
+			fmtEUR(bezahlt), fmtEUR(round2(nachher-bezahlt)), bis, s.BankName, s.IBAN, rec.Nummer)
 	default:
-		hinweis = fmt.Sprintf("Bitte überweisen Sie nur noch den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) bis zum %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
-			fmtEUR(nachher), germanDate(s.Zahlungsziel), s.BankName, s.IBAN, rec.Nummer)
+		hinweis = fmt.Sprintf("Bitte überweisen Sie nur noch den neuen Rechnungsbetrag von %s (nicht den ursprünglichen Betrag) %s auf das Konto der %s, IBAN: %s, Verwendungszweck: %s.",
+			fmtEUR(nachher), bis, s.BankName, s.IBAN, rec.Nummer)
 	}
 	pdf.SetFont("lib", "", 10)
 	pdf.SetXY(leftX, y)
@@ -270,10 +274,14 @@ func buildGutschrift(s Settings, p Paechter, rec *Rechnung, idx int) ([]byte, er
 
 // gutschriftGruendeLeeren entfernt den Freitext der Gutschriften (kann Namen oder Gesundheitsangaben enthalten); die
 // Beträge bleiben für die Buchführung.
-func (r *Rechnung) gutschriftGruendeLeeren() {
-	neu := slices.Clone(r.Gutschriften) // neue Liste statt Ändern an Ort und Stelle
+// text steht danach an seiner Stelle. Liefert true, wenn sich etwas geändert hat.
+func (r *Rechnung) gutschriftGruendeLeeren(text string) bool {
+	neu, changed := slices.Clone(r.Gutschriften), false // neue Liste statt Ändern an Ort und Stelle
 	for i := range neu {
-		neu[i].Grund = fristAbgelaufenText
+		if neu[i].Grund != text {
+			neu[i].Grund, changed = text, true
+		}
 	}
 	r.Gutschriften = neu
+	return changed
 }

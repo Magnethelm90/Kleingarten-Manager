@@ -453,9 +453,12 @@ func drawInvoicePage(pdf *fpdf.Fpdf, s Settings, p Paechter, a Ablesung, r Resul
 	einspruch := fmt.Sprintf("Bei Unstimmigkeiten der Rechnung sind diese bis %d Tage nach Eingang beim Vorstand anzuzeigen. "+
 		"Nach Ablauf dieser Frist gilt die Rechnung als angenommen.", s.EinspruchTage)
 	var pay string
-	if guthaben || r.Gesamt == 0 {
+	switch {
+	case guthaben:
 		pay = "Es ergibt sich ein Guthaben zu Ihren Gunsten. " + einspruch
-	} else {
+	case r.Gesamt == 0:
+		pay = "Die Rechnung ist ausgeglichen, es ist nichts zu zahlen. " + einspruch
+	default:
 		pay = fmt.Sprintf("Der Gesamtbetrag ist bis zum %s auf das Konto der %s, IBAN: %s; BIC: %s, Verwendungszweck: %s (*), zu überweisen. %s "+
 			"Bei Verspätung der Überweisung werden Mahngebühren bzw. Verzugszinsen angerechnet.",
 			germanDate(s.Zahlungsziel), s.BankName, s.IBAN, s.BIC, invoiceNumber(s, p), einspruch)

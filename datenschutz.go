@@ -122,9 +122,14 @@ func (d *Data) entfernePerson(id string) bool {
 		}
 	}
 	for _, r := range d.Rechnungen {
-		if r.PaechterID == id && (r.Notiz != "" || r.Paechter.Notiz != "" || r.Paechter.Email != "" || r.Paechter.Telefon != "") {
+		if r.PaechterID != id {
+			continue
+		}
+		if r.Notiz != "" || r.Paechter.Notiz != "" || r.Paechter.Email != "" || r.Paechter.Telefon != "" {
 			r.Notiz, r.Paechter.Notiz, r.Paechter.Email, r.Paechter.Telefon, changed = "", "", "", "", true
-			r.gutschriftGruendeLeeren()
+		}
+		if !r.Bereinigt && r.gutschriftGruendeLeeren(geloeschtText) {
+			changed = true
 		}
 	}
 	behalten := d.Dokumente[:0]
@@ -224,7 +229,7 @@ func (d *Data) bereinigeAbgelaufene(aktuell int) (rechnungen int, jahre int, dat
 		}
 		anonymisiere(&r.Paechter, fristAbgelaufenText)
 		r.Notiz, r.Bereinigt = "", true
-		r.gutschriftGruendeLeeren()
+		r.gutschriftGruendeLeeren(fristAbgelaufenText)
 		if r.Datei != "" {
 			dateien = append(dateien, r.Datei)
 			r.Datei = ""
@@ -489,7 +494,8 @@ func (s *Store) auskunftLocked(id string) (auskunft, bool) {
 		}
 	}
 	for _, e := range s.d.AuditLog {
-		if (p.Name != "" && strings.Contains(e.Aktion, p.Name)) || (p.Mitgliedsnr != "" && strings.Contains(e.Aktion, p.Mitgliedsnr+" ")) {
+		// die Nummer nur als ganzes Wort: »5-20« steckt auch in »15-20 Meier«, und das ginge die Person nichts an
+		if (p.Name != "" && strings.Contains(e.Aktion, p.Name)) || (p.Mitgliedsnr != "" && strings.Contains(" "+e.Aktion, " "+p.Mitgliedsnr+" ")) {
 			a.Protokoll = append(a.Protokoll, e)
 		}
 	}
@@ -583,6 +589,16 @@ func (s *Store) datenschutzInfoLocked(aktuell int) datenschutzInfo {
 	}
 	for _, u := range s.d.Uebergaben {
 		if u.fristAbgelaufen(aktuell) {
+			info.FaelligJahre++
+		}
+	}
+	for _, x := range s.d.Spenden {
+		if x.fristVorbei(aktuell) {
+			info.FaelligJahre++
+		}
+	}
+	for _, l := range s.d.Lastschriften {
+		if l.fristVorbei(aktuell) {
 			info.FaelligJahre++
 		}
 	}

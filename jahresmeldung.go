@@ -43,7 +43,7 @@ func (s *Store) jahresmeldungLocked(year int, jetzt time.Time) (jahresmeldung, b
 	verpachtet, flaeche := map[string]bool{}, 0.0
 	mitglieder := 0
 	for _, p := range v.Paechter {
-		if p.AusgeschiedenAm != "" || (p.Geloescht && !v.ReadOnly) {
+		if p.AusgeschiedenAm != "" {
 			continue
 		}
 		mitglieder++

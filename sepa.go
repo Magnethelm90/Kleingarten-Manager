@@ -498,6 +498,8 @@ func (s *Store) laufPlanenLocked(art, faellig string, heute time.Time) (laufVors
 			switch {
 			case !ok || !m.Rechnungen:
 				continue
+			case len(r.Ratenplan) > 0: // vereinbart sind Raten: nicht den ganzen Rest auf einmal abbuchen
+				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s: Ratenzahlung vereinbart – wird nicht eingezogen. Zum Einziehen erst den Ratenplan löschen", r.Nummer))
 			case offenImLauf[r.ID]:
 				v.Hinweise = append(v.Hinweise, fmt.Sprintf("Rechnung %s ist schon in einem Lastschrift-Lauf", r.Nummer))
 			default:
@@ -584,6 +586,12 @@ func (s *Store) bucheLastschriftLocked(l LastschriftLauf, x LastschriftPosten, r
 		for _, r := range s.d.Rechnungen {
 			if r.ID != x.RechnungID {
 				continue
+			}
+			// inzwischen neu ausgestellt: die gültige Rechnung hat die Zahlung übernommen, also dort buchen
+			if r.Status != statusGueltig {
+				if g := s.validInvoiceLocked(r.Jahr, r.PaechterID); g != nil {
+					r = g
+				}
 			}
 			vorher := zahlungsText(r)
 			bezahlt := round2(paidAmount(r) + betrag)
@@ -829,12 +837,16 @@ func (d *Data) sepaPersonEntfernen(id string) bool {
 	return changed
 }
 
+// fristVorbei: Aufbewahrungsfrist des Laufs abgelaufen, Personenbezug aber noch da.
+func (l LastschriftLauf) fristVorbei(aktuell int) bool {
+	return !l.Bereinigt && fristAbgelaufen(jahrAusZeit(l.Faellig), aktuell)
+}
+
 func (d *Data) sepaBereinigen(aktuell int) int {
 	n := 0
 	for i := range d.Lastschriften {
 		l := &d.Lastschriften[i]
-		y, _ := strconv.Atoi(jahrVon(l.Faellig))
-		if l.Bereinigt || !fristAbgelaufen(y, aktuell) {
+		if !l.fristVorbei(aktuell) {
 			continue
 		}
 		posten := slices.Clone(l.Posten) // neue Liste statt Ändern an Ort und Stelle

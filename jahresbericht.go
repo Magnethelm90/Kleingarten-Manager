@@ -369,7 +369,8 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 	// Vereinsleben
 	ueberschrift("Vereinsleben")
 	punkt := func(t string) {
-		platz(7)
+		pdf.SetFont("lib", "", 10)
+		platz(6*float64(len(pdf.SplitText(t, rightX-leftX-6))) + 1) // lange Texte brauchen mehrere Zeilen
 		pdf.SetFillColor(mr, mg, mb)
 		pdf.Circle(leftX+3, y+3, 0.9, "F")
 		pdf.SetFont("lib", "", 10)
@@ -400,13 +401,13 @@ func buildJahresbericht(d jahresberichtDaten) ([]byte, error) {
 			fmtFlex(s.Pflichtstunden), d.PflichtOK, d.MitStunden, fmtFlex(d.Stunden)))
 	}
 	if d.Einsaetze > 0 {
-		punkt(fmt.Sprintf("%d Arbeitseinsätze in der Anlage.", d.Einsaetze))
+		punkt(mehrzahl(d.Einsaetze, "Arbeitseinsatz", "Arbeitseinsätze") + " in der Anlage.")
 	}
 	if d.Maengel > 0 {
-		punkt(fmt.Sprintf("Bei den Begehungen wurden %d Mängel festgestellt, davon sind %d beseitigt.", d.Maengel, d.MaengelErledigt))
+		punkt(fmt.Sprintf("Bei den Begehungen festgestellt: %s, davon beseitigt: %d.", mehrzahl(d.Maengel, "Mangel", "Mängel"), d.MaengelErledigt))
 	}
 	if n := len(d.Beschluesse); n > 0 {
-		punkt(fmt.Sprintf("%d Beschlüsse im Beschlussbuch:", n))
+		punkt(mehrzahl(n, "Beschluss", "Beschlüsse") + " im Beschlussbuch:")
 		for i, b := range d.Beschluesse {
 			if i >= 8 {
 				punkt(fmt.Sprintf("… und %d weitere.", n-i))

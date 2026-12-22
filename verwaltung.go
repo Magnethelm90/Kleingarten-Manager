@@ -238,7 +238,11 @@ func (v Vertrag) ansicht(heute time.Time) vertragAnsicht {
 	h := time.Date(heute.Year(), heute.Month(), heute.Day(), 0, 0, 0, 0, time.UTC)
 	// immer vom ursprünglichen Ende aus rechnen, damit ein Monatsende (31.01.) nicht Schritt für Schritt wandert
 	start := ende
-	for i := 1; v.Verlaengert > 0 && v.Gekuendigt == "" && ende.Before(h) && i <= 1200; i++ {
+	bis := h
+	if g, err := parseDate(v.Gekuendigt); err == nil { // gekündigt: endet mit der Laufzeit, in der die Kündigung kam
+		bis = g
+	}
+	for i := 1; v.Verlaengert > 0 && ende.Before(bis) && i <= 1200; i++ {
 		ende = monateDazu(start, i*v.Verlaengert)
 	}
 	a.LaeuftBis = ende.Format("2006-01-02")
@@ -346,6 +350,11 @@ func (s *Store) vertragAufgabenLocked(heute time.Time, add func(stufe, titel, te
 				stufe := "info"
 				if n <= 14 {
 					stufe = "warn"
+				}
+				if v.Verlaengert == 0 { // endet von selbst
+					add(stufe, fmt.Sprintf("%s läuft am %s aus", v.Bezeichnung, germanDate(x.LaeuftBis)),
+						"Der Vertrag verlängert sich nicht von selbst. Rechtzeitig verlängern oder einen neuen abschließen.", "admin:verwaltung:vertraege", "Verträge")
+					continue
 				}
 				add(stufe, fmt.Sprintf("%s: bis %s kündbar", v.Bezeichnung, germanDate(x.KuendigenBis)),
 					fmt.Sprintf("Läuft bis %s und verlängert sich sonst. Jetzt prüfen, ob es ein besseres Angebot gibt.", germanDate(x.LaeuftBis)), "admin:verwaltung:vertraege", "Verträge")

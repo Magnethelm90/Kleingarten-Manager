@@ -116,7 +116,8 @@ func parseKontoCSV(data []byte) ([]kontoBuchung, int, error) {
 			case strings.Contains(c, "zahlungspflichtig") || strings.Contains(c, "begünstigter") || strings.Contains(c, "beguenstigter") ||
 				strings.Contains(c, "auftraggeber") || strings.Contains(c, "zahlungsbeteiligter") || strings.Contains(c, "gegenkonto name") ||
 				c == "name" || c == "empfänger" || c == "absender":
-				if nm < 0 {
+				// »Empfänger/Zahlungspflichtiger« ist der Gegenüber; »Auftraggeber/Zahlungsempfänger« daneben kann der Verein selbst sein
+				if nm < 0 || (strings.Contains(c, "zahlungspflichtig") && !strings.Contains(norm(row[nm]), "zahlungspflichtig")) {
 					nm = i
 				}
 			}
@@ -144,6 +145,7 @@ func parseKontoCSV(data []byte) ([]kontoBuchung, int, error) {
 	}
 	var out []kontoBuchung
 	ausgaben := 0
+	schonDa := map[string]int{} // gleiche Buchungen in dieser Datei
 	for n, row := range rows[kopf+1:] {
 		datum, ok := bankDatum(feld(row, iDatum))
 		if !ok {
@@ -155,6 +157,15 @@ func parseKontoCSV(data []byte) ([]kontoBuchung, int, error) {
 		}
 		if !ok {
 			continue
+		}
+		// ältere Volksbank-Dateien: Betrag ohne Vorzeichen, dahinter »S« (Soll) oder »H« (Haben)
+		if iBetrag >= 0 && betrag > 0 {
+			for i := iBetrag + 1; i < len(row); i++ {
+				if c := strings.ToUpper(strings.TrimSpace(row[i])); c == "S" || c == "SOLL" {
+					betrag = -betrag
+					break
+				}
+			}
 		}
 		if betrag <= 0 {
 			ausgaben++
@@ -170,7 +181,12 @@ func parseKontoCSV(data []byte) ([]kontoBuchung, int, error) {
 			}
 		}
 		b := kontoBuchung{Nr: n + 1, Datum: datum, Name: trim(feld(row, iName), 120), Zweck: trim(strings.Join(zweck, " "), 400), Betrag: round2(betrag)}
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%.2f|%s|%s", b.Datum, b.Betrag, strings.ToUpper(b.Name), strings.ToUpper(strings.Join(strings.Fields(b.Zweck), "")))))
+		merkmal := fmt.Sprintf("%s|%.2f|%s|%s", b.Datum, b.Betrag, strings.ToUpper(b.Name), strings.ToUpper(strings.Join(strings.Fields(b.Zweck), "")))
+		// zwei völlig gleiche Zahlungen am selben Tag sind zwei Zahlungen: ab der zweiten zählt die laufende Nummer mit
+		if schonDa[merkmal]++; schonDa[merkmal] > 1 {
+			merkmal += fmt.Sprintf("|%d", schonDa[merkmal])
+		}
+		sum := sha256.Sum256([]byte(merkmal))
 		b.Fingerprint = hex.EncodeToString(sum[:12])
 		out = append(out, b)
 		if len(out) >= 5000 {
@@ -424,7 +440,19 @@ func (a *App) handleKontoauszugBuchen(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, bad("Ein ausgewählter Pächter für die Vorauszahlung existiert nicht mehr – bitte den Auszug neu einlesen"))
 				return
 			}
+			if z.Betrag > maxVorauszahlung {
+				writeErr(w, bad("Der Betrag ist für eine Vorauszahlung zu groß"))
+				return
+			}
+			if len(a.st.d.Vorauszahlungen)+len(in.Zahlungen) > maxVorauszahlungen {
+				writeErr(w, bad("Es sind sehr viele Vorauszahlungen gespeichert"))
+				return
+			}
 			if d, err := parseDate(z.Datum); err == nil {
+				if d.Year() < 2000 || d.Year() > 2100 {
+					writeErr(w, bad("Ungültiges Buchungsdatum"))
+					return
+				}
 				if j := a.st.d.Jahre[yearKey(d.Year())]; j != nil && j.Abgeschlossen {
 					writeErr(w, bad(fmt.Sprintf("Das Abrechnungsjahr %d ist abgeschlossen – die Vorauszahlung vom %s lässt sich nicht mehr buchen", d.Year(), germanDate(z.Datum))))
 					return

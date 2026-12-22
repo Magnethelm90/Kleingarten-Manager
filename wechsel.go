@@ -49,7 +49,8 @@ func (u Uebergabe) fristAbgelaufen(aktuell int) bool {
 
 const minSchlussZahlungsfrist = 14 // Tage
 
-// schlussSettings gibt einer Schlussrechnung, die vor dem regulären Rechnungsdatum ausgestellt wird, das
+// schlussSettings gibt einer Schlussrechnung, die vor dem regulären Rechnungsdatum (oder erst nach dem Zahlungsziel –
+// sie wäre sonst schon beim Ausstellen überfällig) ausgestellt wird, das
 // heutige Datum als Rechnungsdatum und ein Zahlungsziel mit derselben Frist wie bei den Jahresrechnungen
 // (mindestens 14 Tage). Für alle anderen Rechnungen bleiben die Einstellungen unverändert.
 func schlussSettings(s Settings, a Ablesung, jetzt time.Time) Settings {
@@ -59,7 +60,7 @@ func schlussSettings(s Settings, a Ablesung, jetzt time.Time) Settings {
 	heute := jetzt.Format("2006-01-02")
 	rd, err1 := parseDate(s.Rechnungsdatum)
 	zz, err2 := parseDate(s.Zahlungsziel)
-	if err1 != nil || heute >= s.Rechnungsdatum {
+	if err1 != nil || (heute >= s.Rechnungsdatum && (err2 != nil || heute <= s.Zahlungsziel)) {
 		return s
 	}
 	frist := minSchlussZahlungsfrist

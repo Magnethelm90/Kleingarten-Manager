@@ -504,10 +504,10 @@ func buildWertermittlung(s Settings, x Wertermittlung) ([]byte, error) {
 	betragsBox(pdf, s, leftX+70, y, "Ermittelter Wert:", fmtEUR(x.Summe))
 	y += 14
 	if x.Bemerkung != "" {
-		pdf.SetFont("lib", "", 9.5)
-		pdf.SetXY(leftX, y)
-		pdf.MultiCell(rightX-leftX, 5, "Bemerkung: "+x.Bemerkung, "", "L", false)
-		y = pdf.GetY() + 4
+		y = fliesstext(pdf, y, leftX, rightX-leftX, 5, "", 9.5, "Bemerkung: "+x.Bemerkung, 280, func() float64 { kopf(); return y }) + 4
+	}
+	if y+9 > 280 {
+		kopf()
 	}
 	pdf.SetFont("lib", "", 8.5)
 	pdf.SetTextColor(90, 90, 90)

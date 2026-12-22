@@ -248,6 +248,20 @@ type issueSkip struct {
 	Reason string `json:"reason"`
 }
 
+// ersetzenGesperrt: Zahlung und Gutschriften wandern beim Neu-Ausstellen auf die neue Rechnung. Wird aus einer bezahlten
+// Forderung ein Guthaben (oder umgekehrt), zählte die Kasse die Zahlung mit falschem Vorzeichen; ist die neue Rechnung
+// kleiner als die Gutschriften, bliebe ein negativer Betrag. Dann lieber nicht ersetzen. Leer = erlaubt.
+func ersetzenGesperrt(alt *Rechnung, neu float64) string {
+	gs := gutschriftSumme(alt)
+	switch {
+	case (alt.Result.Gesamt < 0) != (neu < 0) && paidAmount(alt) > 0:
+		return fmt.Sprintf("ist schon mit %s als bezahlt vermerkt, neu ergäben sich %s. Bitte stattdessen eine Gutschrift schreiben oder zuerst die Zahlung zurücknehmen", fmtEUR(paidAmount(alt)), fmtEUR(neu))
+	case gs > 0 && neu < gs:
+		return fmt.Sprintf("hat schon Gutschriften über %s, neu ergäben sich nur %s. Bitte zuerst die Gutschrift zurücknehmen", fmtEUR(gs), fmtEUR(neu))
+	}
+	return ""
+}
+
 // handleIssue stellt Rechnungen aus: Werte einfrieren, PDF-Datei schreiben,
 // Eintrag im Archiv speichern.
 func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
@@ -294,11 +308,17 @@ func (a *App) handleIssue(w http.ResponseWriter, r *http.Request) {
 			skipped = append(skipped, issueSkip{label, res.Status})
 			continue
 		}
-		if old := a.st.validInvoiceLocked(year, p.ID); old != nil && !req.Replace {
-			if len(want) > 0 {
-				skipped = append(skipped, issueSkip{label, "ist schon ausgestellt"})
+		if old := a.st.validInvoiceLocked(year, p.ID); old != nil {
+			if !req.Replace {
+				if len(want) > 0 {
+					skipped = append(skipped, issueSkip{label, "ist schon ausgestellt"})
+				}
+				continue
 			}
-			continue
+			if grund := ersetzenGesperrt(old, res.Gesamt); grund != "" {
+				skipped = append(skipped, issueSkip{label, grund})
+				continue
+			}
 		}
 		jobs = append(jobs, job{p: p, ab: ab, set: schlussSettings(v.Settings, ab, time.Now()), res: res})
 	}
@@ -581,7 +601,7 @@ func (a *App) handleMahnung(w http.ResponseWriter, r *http.Request) {
 			if x.ID != id {
 				continue
 			}
-			if x.Status != statusGueltig {
+			if x.Status != statusGueltig || x.Bereinigt {
 				continue
 			}
 			if x.Result.Gesamt < 0 || openAmount(x) <= 0 {

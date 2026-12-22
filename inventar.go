@@ -225,7 +225,7 @@ func (s *Store) pruefeEmpfaenger(in *uebergabeEingabe) (string, error) {
 		return "", bad("Pächter nicht gefunden")
 	}
 	if in.Name == "" {
-		return "", bad("Bitte angeben, wer den Schlüssel bekommt")
+		return "", bad("Bitte einen Pächter auswählen oder einen Namen eintragen")
 	}
 	return in.Name, nil
 }

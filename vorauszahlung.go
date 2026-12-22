@@ -28,7 +28,10 @@ type Vorauszahlung struct {
 	Notiz      string  `json:"notiz,omitempty"`
 }
 
-const maxVorauszahlungen = 50000
+const (
+	maxVorauszahlungen = 50000
+	maxVorauszahlung   = 100000 // € je Zahlung
+)
 
 // vorauszahlungBuchen bucht eine Zahlung auf den Abschlag (richtung +1) oder nimmt sie zurück (−1). Ist das
 // Abrechnungsjahr noch nicht angelegt, bleibt die Zahlung vorgemerkt.
@@ -87,7 +90,7 @@ type vzZeile struct {
 	Summe       float64         `json:"summe"`
 	Faellig     float64         `json:"faellig"` // bis heute fällig
 	Rueckstand  float64         `json:"rueckstand"`
-	Monate      []float64       `json:"monate"` // je Monat: 1 = gedeckt, 0–1 = teilweise, 0 = offen (aus der Summe gerechnet)
+	Monate      []float64       `json:"monate"` // je Monat: 1 = gedeckt, 0–1 = teilweise, 0 = offen (aus der Summe gerechnet), −1 = noch nicht Pächter
 	Zahlungen   []Vorauszahlung `json:"zahlungen"`
 }
 
@@ -117,6 +120,7 @@ func (s *Store) vzAnsichtLocked(jahr int, heute time.Time) vzAnsicht {
 			}
 		}
 	}
+	beginn := s.vzBeginnLocked(jahr)
 	for _, p := range s.d.Paechter {
 		soll := s.d.VorauszahlungSoll[p.ID]
 		aktiv := !p.Geloescht && p.AusgeschiedenAm == ""
@@ -133,11 +137,15 @@ func (s *Store) vzAnsichtLocked(jahr int, heute time.Time) vzAnsicht {
 		}
 		z.Summe = round2(z.Summe)
 		if soll > 0 {
+			ab := beginn[p.ID] // 0 = Januar
 			for m := 0; m < 12; m++ {
-				z.Monate[m] = math.Max(0, math.Min(1, (z.Summe-float64(m)*soll)/soll))
+				z.Monate[m] = -1
+				if m >= ab {
+					z.Monate[m] = math.Max(0, math.Min(1, (z.Summe-float64(m-ab)*soll)/soll))
+				}
 			}
 			if aktiv {
-				z.Faellig = round2(soll * float64(out.FaelligeMon))
+				z.Faellig = round2(soll * float64(max(0, out.FaelligeMon-ab)))
 				z.Rueckstand = math.Max(0, round2(z.Faellig-z.Summe))
 			}
 		}
@@ -149,6 +157,24 @@ func (s *Store) vzAnsichtLocked(jahr int, heute time.Time) vzAnsicht {
 	sort.SliceStable(out.Zeilen, func(i, k int) bool {
 		return naturalLess(out.Zeilen[i].Gartennr+" "+out.Zeilen[i].Mitgliedsnr, out.Zeilen[k].Gartennr+" "+out.Zeilen[k].Mitgliedsnr)
 	})
+	return out
+}
+
+// vzBeginnLocked: Wer den Garten erst im Lauf des Jahres bekommen hat (Pächterwechsel, Warteliste), zahlt ab dem
+// Monat der Übergabe. Liefert je Pächter den ersten Monat (0 = Januar); ohne Eintrag gilt Januar. Nur echte
+// Vergaben zählen: »Seit« ist sonst der Tag, an dem der Pächter ins Programm eingetragen wurde.
+func (s *Store) vzBeginnLocked(jahr int) map[string]int {
+	out := map[string]int{}
+	for _, e := range s.d.GartenHistorie {
+		if !e.Vergeben || e.PaechterID == "" {
+			continue
+		}
+		if d, err := parseDate(e.Seit); err == nil && d.Year() == jahr {
+			if _, ok := out[e.PaechterID]; !ok {
+				out[e.PaechterID] = int(d.Month()) - 1
+			}
+		}
+	}
 	return out
 }
 
@@ -223,7 +249,7 @@ func (s *Store) neueVorauszahlungLocked(v Vorauszahlung) (Vorauszahlung, error) 
 	if j := s.d.Jahre[yearKey(v.Jahr)]; j != nil && j.Abgeschlossen {
 		return v, bad(fmt.Sprintf("Das Abrechnungsjahr %d ist abgeschlossen", v.Jahr))
 	}
-	if !validNum(v.Betrag) || v.Betrag <= 0 || v.Betrag > 100000 {
+	if !validNum(v.Betrag) || v.Betrag <= 0 || v.Betrag > maxVorauszahlung {
 		return v, bad("Bitte einen Betrag größer als 0 eintragen")
 	}
 	if len(s.d.Vorauszahlungen) >= maxVorauszahlungen {
@@ -361,15 +387,15 @@ func buildVzErinnerung(s Settings, p Paechter, z vzZeile, jahr int, heute time.T
 	pdf.CellFormat(rightX-leftX, 7, fmt.Sprintf("Erinnerung: monatliche Vorauszahlung %d", jahr), "", 0, "L", false, 0, "")
 	pdf.SetTextColor(0, 0, 0)
 	y += 10
-	gedeckt := 0
-	for _, m := range z.Monate {
+	letzter := -1 // letzter bezahlter Monat
+	for i, m := range z.Monate {
 		if m >= 0.999 {
-			gedeckt++
+			letzter = i
 		}
 	}
 	monatText := "noch keine Rate"
-	if gedeckt > 0 {
-		monatText = fmt.Sprintf("die Raten bis einschließlich %s", monatsnamen[gedeckt-1])
+	if letzter >= 0 {
+		monatText = fmt.Sprintf("die Raten bis einschließlich %s", monatsnamen[letzter])
 	}
 	y = mappeText(pdf, y, s.Brieftexte.text("anrede", nil)+"\n\n"+fmt.Sprintf("für Ihren Garten %s ist eine monatliche Vorauszahlung von %s vereinbart. "+
 		"Bis heute sind %s fällig, eingegangen sind %s – damit sind %s bezahlt. Es fehlen noch %s.",

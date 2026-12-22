@@ -36,7 +36,7 @@ func (s *Store) zaehlerFehlenLocked(year int) (erinnerungDaten, bool) {
 	}
 	out := erinnerungDaten{Jahr: year, Fehlend: []fehlt{}}
 	for _, p := range v.Paechter {
-		if p.AusgeschiedenAm != "" || (p.Geloescht && !v.ReadOnly) {
+		if p.AusgeschiedenAm != "" {
 			continue
 		}
 		a := v.Ablesungen[p.ID]

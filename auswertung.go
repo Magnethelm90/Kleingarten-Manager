@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path"
@@ -200,6 +201,7 @@ func cleanAusgabe(in Ausgabe) (Ausgabe, error) {
 	if _, err := parseDate(in.Datum); err != nil {
 		return in, bad("Bitte ein gültiges Datum angeben")
 	}
+	in.Betrag = round2(in.Betrag)
 	if !validNum(in.Betrag) || in.Betrag <= 0 {
 		return in, bad("Der Betrag muss eine Zahl größer 0 sein")
 	}
@@ -848,7 +850,6 @@ func (a *App) handleVersorger(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, a.st.kassenberichtMitVorjahrLocked(v))
 }
 
-// handleAnfangsbestand setzt den Kassenbestand zu Jahresbeginn von Hand.
 // anfangNachfuehrenLocked: Wird in einem abgeschlossenen Jahr nachgebucht (späte Zahlung, nachgereichte Ausgabe),
 // folgt der automatisch übernommene Anfangsbestand des Folgejahres dem neuen Endbestand. Läuft vor jedem Speichern.
 // Der Aufrufer hält s.mu.
@@ -872,6 +873,7 @@ func (s *Store) anfangNachfuehrenLocked() {
 	}
 }
 
+// handleAnfangsbestand setzt den Kassenbestand zu Jahresbeginn von Hand.
 func (a *App) handleAnfangsbestand(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Betrag      *float64 `json:"betrag"`
@@ -881,9 +883,13 @@ func (a *App) handleAnfangsbestand(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if !validNumPtr(in.Betrag) {
-		writeErr(w, bad("Bitte eine Zahl ab 0 eingeben"))
-		return
+	if in.Betrag != nil {
+		if !validNum(math.Abs(*in.Betrag)) { // negativ ist erlaubt: ein Konto kann im Minus sein
+			writeErr(w, bad("Bitte eine gültige Zahl eingeben"))
+			return
+		}
+		b := round2(*in.Betrag)
+		in.Betrag = &b
 	}
 	year := a.yearParam(r)
 	a.st.mu.Lock()

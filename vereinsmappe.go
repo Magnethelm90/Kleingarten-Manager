@@ -313,9 +313,9 @@ func (s *Store) exposeLocked(nr string) (exposeDaten, error) {
 		bekannt = true
 	}
 	for i := range s.d.Wertermittlungen {
-		w := &s.d.Wertermittlungen[i]
+		w := s.d.Wertermittlungen[i] // Kopie: das PDF entsteht ohne Datensperre
 		if w.Gartennr == nr && (d.Wert == nil || w.Datum > d.Wert.Datum) {
-			d.Wert, bekannt = w, true
+			d.Wert, bekannt = &w, true
 		}
 	}
 	if !bekannt {
