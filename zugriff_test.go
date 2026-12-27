@@ -101,7 +101,7 @@ func TestAlleLeseRoutenOhneFehler(t *testing.T) {
 			if rec.Code >= 500 {
 				t.Errorf("Konfiguration %d: GET %s -> %d %s", i, m[1], rec.Code, rec.Body.String())
 			}
-			if strings.Contains(rec.Body.String(), "NaN") || strings.Contains(rec.Body.String(), "+Inf") {
+			if nanDrin(rec.Body.Bytes()) {
 				t.Errorf("Konfiguration %d: GET %s enthält NaN/Inf", i, m[1])
 			}
 		}

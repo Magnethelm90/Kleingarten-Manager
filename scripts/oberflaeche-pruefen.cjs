@@ -2,7 +2,8 @@
 // Prüft die Oberfläche im Browser: startet das Programm mit einem frischen Datenordner und Beispieldaten, öffnet
 // jede Seite aus dem Menü mit allen Reitern und Unterseiten (aktuelles Jahr und Vorjahr) bei 1366 px und 390 px und
 // meldet:
-//   - »null«, »undefined«, »NaN«, »Infinity« oder »[object …]« im sichtbaren Text (auch in eingeklappten Karten),
+//   - »null«, »undefined«, »NaN«, »Infinity« oder »[object …]« und Rohdaten wie »2026-12-27« im sichtbaren Text
+//     (auch in eingeklappten Karten),
 //   - JavaScript-Fehler und Fehlermeldungen in der Konsole,
 //   - Serverantworten ab 500 und unerwartete 4xx-Antworten,
 //   - Seiten, die breiter als der Bildschirm sind (außer dem Lageplan am Handy).
@@ -84,7 +85,7 @@ async function main() {
         const r = await page.evaluate(() => {
           document.querySelectorAll('details').forEach((d) => { d.open = true; });
           const text = (document.getElementById('app') || document.body).innerText;
-          const treffer = text.match(/.{0,40}(\bnull\b|\bundefined\b|\bNaN\b|Infinity|\[object [A-Za-z]+\]).{0,40}/g) || [];
+          const treffer = text.match(/.{0,40}(\bnull\b|\bundefined\b|\bNaN\b|Infinity|\[object [A-Za-z]+\]|\b20\d\d-\d\d-\d\d).{0,40}/g) || [];
           return { treffer, breit: document.documentElement.scrollWidth, fenster: window.innerWidth, laenge: text.length, lageplan: S.tab === 'lageplan' };
         });
         for (const t of r.treffer) melde(wo, `Text: »${t.trim()}«`);

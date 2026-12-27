@@ -39,23 +39,42 @@ func (s *Store) einzugLocked(paechterID, zahlungsziel string, heute time.Time) *
 }
 
 // rechnungsEinzugLocked: Wird diese offene Rechnung nach heutigem Stand eingezogen? Nicht bei Ratenplan und nicht, wenn
-// die Lastschrift schon einmal zurückgegangen ist. Der Aufrufer hält s.mu.
+// der Pächter inzwischen um eine Überweisung gebeten wurde (Rücklastschrift, Mahnung). Der Aufrufer hält s.mu.
 func (s *Store) rechnungsEinzugLocked(r *Rechnung, heute time.Time) *Einzug {
 	if r.Status != statusGueltig || r.Bereinigt || r.Result.Gesamt <= 0 || len(r.Ratenplan) > 0 || openAmount(r) <= 0.005 {
 		return nil
 	}
-	e := s.einzugLocked(r.PaechterID, r.Settings.Zahlungsziel, heute)
-	if e == nil {
+	if len(r.Mahnungen) > 0 || s.ruecklastschriftLocked(r.ID) {
 		return nil
 	}
+	return s.einzugLocked(r.PaechterID, r.Settings.Zahlungsziel, heute)
+}
+
+// ruecklastschriftLocked: Ist zu dieser Rechnung schon eine Lastschrift zurückgegangen? Der Aufrufer hält s.mu.
+func (s *Store) ruecklastschriftLocked(rechnungID string) bool {
 	for _, l := range s.d.Lastschriften {
 		for _, x := range l.Posten {
-			if x.RechnungID == r.ID && x.Zurueck != "" {
-				return nil
+			if x.RechnungID == rechnungID && x.Zurueck != "" {
+				return true
 			}
 		}
 	}
-	return e
+	return false
+}
+
+// ueberweisungErbetenLocked nennt den Grund, warum der Pächter diese Rechnung vielleicht selbst überweist; leer = er
+// rechnet mit dem Einzug. Solche Rechnungen kommen nur mit ausdrücklicher Bestätigung in einen Lastschrift-Lauf, sonst
+// ginge das Geld womöglich doppelt ein. Der Aufrufer hält s.mu.
+func (s *Store) ueberweisungErbetenLocked(r *Rechnung) string {
+	switch {
+	case s.ruecklastschriftLocked(r.ID):
+		return "Die letzte Lastschrift ging zurück"
+	case len(r.Mahnungen) > 0:
+		return "Die Mahnung bittet um Überweisung"
+	case r.Einzug == nil:
+		return "Auf der Rechnung steht »bitte überweisen«"
+	}
+	return ""
 }
 
 // satz: »am 15.02.2027 per SEPA-Lastschrift von Ihrem Konto (IBAN endet auf 2051) …«

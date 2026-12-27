@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // naechsterWerktag: ein Bankarbeitstag mindestens n Tage in der Zukunft.
@@ -22,6 +23,21 @@ func TestGlaeubigerIDUndSepaText(t *testing.T) {
 	}
 	if got := sepaText("Jürgen Groß & Söhne <x>", 70); got != "Juergen Gross + Soehne x" {
 		t.Errorf("sepaText: %q", got)
+	}
+	for ein, soll := range map[string]string{"Yılmaz": "Yilmaz", "İpek Şahin-Çağlar": "Ipek Sahin-Caglar", "Łukasz Wójcik": "Lukasz Wojcik", "Dvořák": "Dvorak",
+		"René D’Angelo": "Rene D'Angelo", "Mu\u0308ller, Rene\u0301": "Mueller, Rene", "Иван 😀 X": "X",
+		"Nguyễn Văn Đức": "Nguyen Van Duc", "Phạm Thị Mỹ Hạnh": "Pham Thi My Hanh", "Trần-Hồng": "Tran-Hong", "Nguye\u0302\u0303n": "Nguyen", "Muster\u00admann": "Mustermann", "Əliyev": "Eliyev"} {
+		if got := sepaText(ein, 70); got != soll {
+			t.Errorf("sepaText(%q) = %q statt %q", ein, got, soll)
+		}
+	}
+	// kein lateinischer Buchstabe darf zur Lücke werden (Latin-1, Latin A, Vietnamesisch und Verwandte)
+	for _, b := range [][2]rune{{0xc0, 0x17f}, {0x1a0, 0x1a1}, {0x1af, 0x1b0}, {0x1cd, 0x1dc}, {0x218, 0x21b}, {0x1e00, 0x1e99}, {0x1ea0, 0x1ef9}} {
+		for r := b[0]; r <= b[1]; r++ {
+			if got := sepaText("x"+string(r)+"y", 70); unicode.IsLetter(r) && (strings.Contains(got, " ") || len(got) < 3) {
+				t.Errorf("sepaText: %q (U+%04X) wird zu %q", r, r, got)
+			}
+		}
 	}
 	if got := sepaID("M 1-03/ä", 35); got != "M1-03/ae" {
 		t.Errorf("sepaID: %q", got)

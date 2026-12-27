@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -128,12 +129,13 @@ func TestAbgleichPrueftEintraege(t *testing.T) {
 // Termine mit kaputtem Datum oder kaputter Uhrzeit (z. B. aus einem früheren, ungeprüften Abgleich) dürfen weder
 // den Kalenderexport noch die Einsatzstunden zum Absturz bringen.
 func TestTermineMitKaputtenDaten(t *testing.T) {
+	jahr := strconv.Itoa(time.Now().Year()) // ältere Termine lässt die Kalenderdatei weg
 	app, h := newTestApp(t)
 	app.st.mu.Lock()
-	app.st.d.Termine = []Termin{{ID: "k1", Datum: "", Titel: "leer", Von: "9", Bis: "x"}, {ID: "k2", Datum: "2026-05-01", Titel: "Einsatz", Art: "Arbeitseinsatz", Von: "abc"}}
+	app.st.d.Termine = []Termin{{ID: "k1", Datum: "", Titel: "leer", Von: "9", Bis: "x"}, {ID: "k2", Datum: jahr + "-05-01", Titel: "Einsatz", Art: "Arbeitseinsatz", Von: "abc"}}
 	app.st.mu.Unlock()
 	rec := do(h, "GET", "/api/termine.ics", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "DTSTART;VALUE=DATE:20260501") || strings.Contains(rec.Body.String(), "leer") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "DTSTART;VALUE=DATE:"+jahr+"0501") || strings.Contains(rec.Body.String(), "leer") {
 		t.Errorf("Kalender: %d\n%s", rec.Code, rec.Body.String())
 	}
 	for _, id := range []string{"k1", "k2"} {
@@ -207,7 +209,7 @@ func TestLeseroutenNachJahreswechsel(t *testing.T) {
 					t.Errorf("%s, Jahr %d: GET %s -> %d %s", stand, y, pfad, rec.Code, body)
 				case rec.Code == 200 && len(body) == 0:
 					t.Errorf("%s, Jahr %d: GET %s -> leere Antwort", stand, y, pfad)
-				case strings.Contains(body, "NaN") || strings.Contains(body, "+Inf"):
+				case nanDrin(rec.Body.Bytes()):
 					t.Errorf("%s, Jahr %d: GET %s enthält NaN/Inf", stand, y, pfad)
 				}
 			}
@@ -440,10 +442,10 @@ func TestBeispieldatenNichtUeberEigeneEinstellungen(t *testing.T) {
 
 // Rechnungs-E-Mail: mit Ratenplan die nächste Rate und der offene Rest, nach einer Teilzahlung nur noch der Rest.
 func TestRechnungsMailRatenUndTeilzahlung(t *testing.T) {
-	r := &Rechnung{Jahr: 2025, Nummer: "100-1", Settings: Settings{VereinName: "KGV", IBAN: "DE00", Zahlungsziel: "2026-02-15"},
+	r := &Rechnung{Jahr: 2025, Nummer: "100-1", Settings: Settings{VereinName: "KGV", IBAN: "DE00", Zahlungsziel: "2099-02-15"},
 		Paechter: Paechter{Name: "Erika"}, Result: Result{Gesamt: 300}}
 	_, text := rechnungsMail(r, nil)
-	if !strings.Contains(text, "300,00 € bis zum 15.02.2026") {
+	if !strings.Contains(text, "300,00 € bis zum 15.02.2099") {
 		t.Errorf("ohne Zahlung: %s", text)
 	}
 	r.BezahltAm, r.BezahltBetrag = "2026-02-01", fp(100)
@@ -451,9 +453,19 @@ func TestRechnungsMailRatenUndTeilzahlung(t *testing.T) {
 	if !strings.Contains(text, "Rest von 200,00 €") {
 		t.Errorf("Teilzahlung: %s", text)
 	}
+	// Zahlungsziel schon vorbei (z. B. nach einer Rücklastschrift): kein Datum in der Vergangenheit nennen
+	r.Settings.Zahlungsziel = "2026-02-15"
+	if _, text = rechnungsMail(r, nil); !strings.Contains(text, "den Rest von 200,00 € umgehend auf") || strings.Contains(text, "15.02.2026") {
+		t.Errorf("nach dem Zahlungsziel: %s", text)
+	}
+	r.BezahltAm = ""
+	if _, text = rechnungsMail(r, nil); !strings.Contains(text, "den Betrag von 300,00 € umgehend auf") {
+		t.Errorf("nach dem Zahlungsziel, unbezahlt: %s", text)
+	}
+	r.BezahltAm = "2026-02-01"
 	r.Ratenplan = []Rate{{Faellig: "2026-03-01", Betrag: 100}, {Faellig: "2026-04-01", Betrag: 200}}
 	_, text = rechnungsMail(r, nil)
-	if !strings.Contains(text, "noch offen sind 200,00 €, die nächste Rate ist am 01.04.2026") {
+	if !strings.Contains(text, "Überfällig sind 200,00 € (seit dem 01.04.2026), insgesamt noch offen 200,00 €") {
 		t.Errorf("Ratenplan: %s", text)
 	}
 }

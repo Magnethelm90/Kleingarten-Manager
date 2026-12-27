@@ -26,7 +26,7 @@ function beitragskontoInhalt(k) {
   const tabelle = k.zeilen.length ? h('div', { class: 'tablewrap', style: 'max-height:calc(.42 * var(--fh))' }, h('table', { class: 'data' },
     h('thead', null, h('tr', null, ['Jahr', 'Rechnung', 'Datum', 'Fällig', 'Betrag', 'Bezahlt', 'Offen', 'Mahnungen'].map((t) => h('th', null, t)))),
     h('tbody', null, k.zeilen.map((z) => h('tr', null,
-      h('td', null, String(z.jahr)), h('td', null, z.nummer), h('td', null, dat(z.datum)), h('td', null, dat(z.faellig)),
+      h('td', null, String(z.jahr)), h('td', null, z.nummer), h('td', null, dat(z.datum)), h('td', null, dat(z.faellig), z.rate ? h('div', { class: 'hint' }, z.rate) : null),
       h('td', { class: 'num' }, eur(z.betrag)),
       h('td', { class: 'num' }, z.bezahltAm ? `${eur(z.bezahlt)} (${dat(z.bezahltAm)})` : '–'),
       h('td', { class: 'num' }, Math.abs(z.offen) > 0.004 ? eur(z.offen) : '–'),

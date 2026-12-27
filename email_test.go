@@ -9,12 +9,13 @@ import (
 
 func TestRechnungsMailText(t *testing.T) {
 	s := defaultSettings()
+	s.Zahlungsziel = "2099-02-15"
 	r := &Rechnung{Jahr: 2025, Nummer: "100-7", Settings: s, Paechter: Paechter{Anrede: "Frau", Name: "Erika Muster"}, Result: Result{Gesamt: 123.4}}
 	betreff, text := rechnungsMail(r, nil)
 	if !strings.Contains(betreff, "2025") || !strings.Contains(betreff, "100-7") {
 		t.Errorf("Betreff: %q", betreff)
 	}
-	for _, want := range []string{"Sehr geehrte Frau Erika Muster,", "123,40 €", "15.02.2026", s.IBAN, "Verwendungszweck: 100-7", s.VereinName} {
+	for _, want := range []string{"Sehr geehrte Frau Erika Muster,", "123,40 €", "15.02.2099", s.IBAN, "Verwendungszweck: 100-7", s.VereinName} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Text enthält %q nicht:\n%s", want, text)
 		}

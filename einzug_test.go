@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -291,5 +292,221 @@ func TestEinzugUndRatenmahnungLangeTexte(t *testing.T) {
 		if f, err := pdfWortFehler(pdf); err != nil || len(f) > 0 {
 			t.Errorf("%s: %v %v", was, f, err)
 		}
+	}
+}
+
+// lastschriftFall: ausgestellte Rechnung mit angekündigtem Einzug und gültigem Mandat.
+func lastschriftFall(t *testing.T) (*App, http.Handler, *Rechnung) {
+	t.Helper()
+	a, h := demoApp(t)
+	a.st.d.Sepa.GlaeubigerID = "DE98ZZZ09999999999"
+	a.st.d.Settings.IBAN = "DE89370400440532013000"
+	jahr := a.st.d.Settings.Jahr
+	var id string
+	for _, p := range a.st.d.Paechter {
+		if res := calculate(a.st.d.Settings, p, a.st.d.Jahre[yearKey(jahr)].Ablesungen[p.ID]); res.Vollstaendig && res.Gesamt > 100 && !p.Geloescht && p.AusgeschiedenAm == "" && a.st.validInvoiceLocked(jahr, p.ID) == nil {
+			id = p.ID
+			break
+		}
+	}
+	a.st.d.Mandate = []Mandat{{ID: "m1", PaechterID: id, Referenz: "M-7", Kontoinhaber: "X", IBAN: "DE02120300000000202051", Unterschrieben: tagIn(-10), Rechnungen: true}}
+	mussOK(t, do(h, "POST", "/api/invoices/issue", issueReq{IDs: []string{id}}))
+	r := a.st.validInvoiceLocked(jahr, id)
+	if r == nil || r.Einzug == nil || r.Einzug.Am == "" {
+		t.Fatalf("kein Einzug angekündigt: %+v", r)
+	}
+	return a, h, r
+}
+
+func laufVorschauFuer(t *testing.T, h http.Handler, faellig string, auch bool) laufVorschau {
+	t.Helper()
+	url := "/api/admin/sepa/vorschau?art=rechnungen&faellig=" + faellig
+	if auch {
+		url += "&auchUeberweisung=1"
+	}
+	return decode[laufVorschau](t, mussOK(t, do(h, "GET", url, nil)))
+}
+
+// Wer um eine Überweisung gebeten wurde, wird nur nach ausdrücklicher Bestätigung eingezogen.
+func TestLaufFragtBeiUeberweisung(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	am := r.Einzug.Am
+	v := laufVorschauFuer(t, h, am, false)
+	if len(v.Posten) != 1 || len(v.Rueckfragen) != 0 || len(v.Warnungen) != 0 {
+		t.Fatalf("angekündigter Einzug: %+v", v)
+	}
+	einzug := r.Einzug
+	for _, f := range []struct {
+		was, grund string
+		an, aus    func()
+	}{
+		{"Mandat nach der Rechnung", "bitte überweisen", func() { r.Einzug = nil }, func() { r.Einzug = einzug }},
+		{"gemahnt", "Mahnung", func() { r.Mahnungen = []Mahnung{{Stufe: 1, Datum: tagIn(-1), Frist: tagIn(9)}} }, func() { r.Mahnungen = nil }},
+		{"Rücklastschrift", "ging zurück", func() {
+			a.st.d.Lastschriften = []LastschriftLauf{{ID: "l1", Posten: []LastschriftPosten{{RechnungID: r.ID, Zurueck: tagIn(0)}}}}
+		}, func() { a.st.d.Lastschriften = nil }},
+	} {
+		f.an()
+		v := laufVorschauFuer(t, h, am, false)
+		if len(v.Posten) != 0 || v.Summe != 0 || len(v.Rueckfragen) != 1 || !strings.Contains(v.Rueckfragen[0].Grund, f.grund) || v.Rueckfragen[0].Betrag != openAmount(r) {
+			t.Errorf("%s ohne Bestätigung: %+v", f.was, v)
+		}
+		if rec := do(h, "POST", "/api/admin/sepa/lauf", map[string]any{"art": "rechnungen", "faellig": am}); rec.Code != 400 || r.BezahltAm != "" {
+			t.Errorf("%s: ohne Bestätigung eingezogen (%d)", f.was, rec.Code)
+		}
+		if v := laufVorschauFuer(t, h, am, true); len(v.Posten) != 1 || len(v.Rueckfragen) != 0 {
+			t.Errorf("%s mit Bestätigung: %+v", f.was, v)
+		}
+		f.aus()
+	}
+	// nach einer Mahnung sagt auch die E-Mail »überweisen«
+	r.Mahnungen = []Mahnung{{Stufe: 1, Datum: tagIn(-1), Frist: tagIn(9)}}
+	if a.st.rechnungsEinzugLocked(r, time.Now()) != nil {
+		t.Error("Einzug gilt trotz Mahnung weiter")
+	}
+	l := decode[LastschriftLauf](t, mussOK(t, do(h, "POST", "/api/admin/sepa/lauf", map[string]any{"art": "rechnungen", "faellig": am, "auchUeberweisung": true})))
+	if len(l.Posten) != 1 || r.BezahltAm != am {
+		t.Errorf("bestätigter Lauf: %+v, bezahlt %q", l.Posten, r.BezahltAm)
+	}
+}
+
+// Wird später eingezogen als angekündigt, soll der Vorstand Bescheid geben.
+func TestLaufSpaeterAlsAngekuendigt(t *testing.T) {
+	_, h, r := lastschriftFall(t)
+	v := laufVorschauFuer(t, h, naechsterWerktag(90), false)
+	if len(v.Posten) != 1 || len(v.Warnungen) != 1 || !strings.Contains(v.Warnungen[0], r.Nummer) || !strings.Contains(v.Warnungen[0], germanDate(r.Einzug.Am)) {
+		t.Errorf("%+v", v)
+	}
+	ohne := *r.Einzug
+	ohne.Am = ""
+	r.Einzug = &ohne
+	if v := laufVorschauFuer(t, h, naechsterWerktag(5), false); len(v.Posten) != 1 || len(v.Warnungen) != 1 || !strings.Contains(v.Warnungen[0], "kein fester Tag") {
+		t.Errorf("ohne Tag: %+v", v)
+	}
+}
+
+// Die Lastschrift gehörte zur ersetzten Rechnung und geht zurück: Auch die gültige gilt danach als Überweisung.
+func TestRuecklastschriftGehoertZurGueltigenRechnung(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	l := decode[LastschriftLauf](t, mussOK(t, do(h, "POST", "/api/admin/sepa/lauf", map[string]any{"art": "rechnungen", "faellig": r.Einzug.Am})))
+	mussOK(t, do(h, "POST", "/api/invoices/issue", issueReq{IDs: []string{r.PaechterID}, Replace: true}))
+	neu := a.st.validInvoiceLocked(r.Jahr, r.PaechterID)
+	if neu.ID == r.ID {
+		t.Fatal("nicht neu ausgestellt")
+	}
+	mussOK(t, do(h, "POST", "/api/admin/sepa/lauf/"+l.ID+"/rueck", map[string]any{"endToEnd": l.Posten[0].EndToEnd}))
+	if openAmount(neu) <= 0 || a.st.rechnungsEinzugLocked(neu, time.Now()) != nil {
+		t.Errorf("offen %.2f, Einzug gilt noch", openAmount(neu))
+	}
+	if v := laufVorschauFuer(t, h, neu.Einzug.Am, false); len(v.Posten) != 0 || len(v.Rueckfragen) != 1 {
+		t.Errorf("%+v", v)
+	}
+}
+
+func TestMahnungTrotzLastschriftNurBestaetigt(t *testing.T) {
+	_, h, r := lastschriftFall(t)
+	b := map[string]any{"ids": []string{r.ID}, "frist": tagIn(14), "vermerken": true}
+	rec := do(h, "POST", "/api/admin/mahnung", b)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Lastschrift") || !strings.Contains(rec.Body.String(), r.Nummer) || len(r.Mahnungen) != 0 {
+		t.Errorf("ohne Bestätigung: %d %.200s", rec.Code, rec.Body.String())
+	}
+	b["trotzLastschrift"] = true
+	mussOK(t, do(h, "POST", "/api/admin/mahnung", b))
+	if len(r.Mahnungen) != 1 {
+		t.Error("bestätigte Mahnung nicht vermerkt")
+	}
+}
+
+// Kalenderdatei und E-Mail nennen den Betrag der nächsten Rate.
+func TestNaechsteRateMitBetrag(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	a.st.d.Mandate = nil
+	r.Einzug = nil
+	r.Ratenplan = []Rate{{tagIn(5), 40}, {tagIn(40), round2(r.Result.Gesamt - 40)}}
+	ics := strings.ReplaceAll(mussOK(t, do(h, "GET", fmt.Sprintf("/api/export-ics?year=%d", r.Jahr), nil)).Body.String(), "\r\n ", "")
+	if !strings.Contains(ics, "SUMMARY:Rate 1 von 2 "+r.Paechter.Mitgliedsnr) || !strings.Contains(ics, `(40\,00 €)`) || !strings.Contains(ics, `Rate 40\,00 €\, offener Betrag `+strings.ReplaceAll(fmtEUR(r.Result.Gesamt), ",", `\,`)) {
+		t.Errorf("Kalender: %s", ics)
+	}
+	if _, mail := rechnungsMail(r, nil); !strings.Contains(mail, "Die nächste Rate von 40,00 € ist am "+germanDate(tagIn(5))+" fällig") {
+		t.Errorf("E-Mail: %s", mail)
+	}
+	b := 50.0
+	r.BezahltAm, r.BezahltBetrag = tagIn(0), &b
+	if nr, betrag := naechsteRate(r); nr != 2 || betrag != round2(r.Result.Gesamt-50) {
+		t.Errorf("Rate %d über %.2f", nr, betrag)
+	}
+	r.BezahltBetrag = nil
+	if nr, betrag := naechsteRate(r); nr != 0 || betrag != 0 {
+		t.Errorf("bezahlt: Rate %d über %.2f", nr, betrag)
+	}
+}
+
+// Mandat nach der Rechnung gewechselt: Die Abbuchung kommt von einem anderen Konto als angekündigt.
+func TestLaufMeldetAnderesKonto(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	a.st.d.Mandate[0].Widerrufen = tagIn(0)
+	a.st.d.Mandate = append(a.st.d.Mandate, Mandat{ID: "m2", PaechterID: r.PaechterID, Referenz: "M-8", Kontoinhaber: "X", IBAN: "DE89370400440532013000", Unterschrieben: tagIn(0), Rechnungen: true})
+	v := laufVorschauFuer(t, h, r.Einzug.Am, false)
+	if len(v.Posten) != 1 || v.Posten[0].Referenz != "M-8" || len(v.Warnungen) != 1 {
+		t.Fatalf("%+v", v)
+	}
+	for _, soll := range []string{r.Nummer, "Endziffern 2051 (Mandat M-7)", "Endziffern 3000 (Mandat M-8)"} {
+		if !strings.Contains(v.Warnungen[0], soll) {
+			t.Errorf("%q fehlt: %s", soll, v.Warnungen[0])
+		}
+	}
+}
+
+// Erstellt wird nur, was die bestätigte Vorschau gezeigt hat.
+func TestLaufNurWieVorschau(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	am := r.Einzug.Am
+	v := laufVorschauFuer(t, h, am, false)
+	teil := 50.0
+	r.BezahltAm, r.BezahltBetrag = tagIn(0), &teil // inzwischen ist eine Teilzahlung eingegangen
+	b := map[string]any{"art": "rechnungen", "faellig": am, "summe": v.Summe}
+	rec := do(h, "POST", "/api/admin/sepa/lauf", b)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Seit der Vorschau") || len(a.st.d.Lastschriften) != 0 || paidAmount(r) != teil {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+	v = laufVorschauFuer(t, h, am, true)
+	if !v.AuchUeberweisung {
+		t.Error("Vorschau sagt nicht, wie sie geplant wurde")
+	}
+	b["summe"] = v.Summe
+	mussOK(t, do(h, "POST", "/api/admin/sepa/lauf", b))
+	if openAmount(r) != 0 || len(a.st.d.Lastschriften) != 1 {
+		t.Errorf("offen %.2f", openAmount(r))
+	}
+}
+
+// Excel-Liste und Beitragsübersicht sagen, welche Rate zum genannten Termin gehört.
+func TestRateInListen(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	a.st.d.Mandate = nil
+	lies := func() string {
+		zeilen, err := readXLSX(mussOK(t, do(h, "GET", fmt.Sprintf("/api/export-payments?year=%d", r.Jahr), nil)).Body.Bytes(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(zeilen)
+	}
+	if strings.Contains(lies(), "Nächste Rate") {
+		t.Error("Spalte ohne Ratenplan")
+	}
+	r.Ratenplan = []Rate{{tagIn(5), 40}, {tagIn(40), round2(r.Result.Gesamt - 40)}}
+	if x := lies(); !strings.Contains(x, "Nächste Rate") || !strings.Contains(x, "Rate 1 von 2: 40,00 €") {
+		t.Error("Excel ohne Rate")
+	}
+	k, _ := a.st.beitragskontoLocked(r.PaechterID)
+	if len(k.Zeilen) == 0 || k.Zeilen[len(k.Zeilen)-1].Rate != "Rate 1 von 2: 40,00 €" {
+		t.Errorf("%+v", k.Zeilen)
+	}
+	pdf := pdfAlsText(t, mussOK(t, do(h, "GET", "/api/admin/paechter/"+r.PaechterID+"/konto/pdf", nil)).Body.Bytes())
+	if !strings.Contains(pdf, r.Nummer+" "+germanDate(tagIn(0))) || rohDatum.MatchString(pdf) {
+		t.Errorf("Rechnungsdatum nicht lesbar: %.400s", pdf)
+	}
+	if !strings.Contains(pdf, r.Nummer+" Rate 1 von 2: 40,00 €") {
+		t.Error("Beitragsübersicht ohne Rate")
 	}
 }

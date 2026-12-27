@@ -150,15 +150,17 @@ func TestPachtvertrag(t *testing.T) {
 func TestBeschluesseVertraegeHaushalt(t *testing.T) {
 	app, h := newTestApp(t)
 	do(h, "POST", "/api/admin/beispieldaten", nil)
-	// Beschlüsse: fortlaufende Nummer je Gremium und Jahr
+	// Beschlüsse: fortlaufende Nummer je Gremium und Jahr (später als die Beschlüsse der Beispieldaten)
+	j := time.Now().Year() + 3
+	tag, zweite := fmt.Sprintf("%d-04-01", j), fmt.Sprintf("V %d/2", j)
 	for i := 0; i < 2; i++ {
-		do(h, "POST", "/api/admin/beschluesse", map[string]any{"datum": "2030-04-01", "gremium": "Vorstand", "titel": fmt.Sprint("Test ", i)})
+		do(h, "POST", "/api/admin/beschluesse", map[string]any{"datum": tag, "gremium": "Vorstand", "titel": fmt.Sprint("Test ", i)})
 	}
 	bs := decode[[]Beschluss](t, do(h, "GET", "/api/admin/beschluesse", nil))
-	if bs[0].Datum != "2030-04-01" || bs[0].Nummer != "V 2030/2" && bs[1].Nummer != "V 2030/2" {
+	if bs[0].Datum != tag || bs[0].Nummer != zweite && bs[1].Nummer != zweite {
 		t.Errorf("Nummern: %+v", bs[:2])
 	}
-	if rec := do(h, "POST", "/api/admin/beschluesse", map[string]any{"datum": "2030-04-01"}); rec.Code != 400 {
+	if rec := do(h, "POST", "/api/admin/beschluesse", map[string]any{"datum": tag}); rec.Code != 400 {
 		t.Errorf("ohne Titel: %d", rec.Code)
 	}
 	rec := do(h, "GET", "/api/admin/beschlussbuch", nil)

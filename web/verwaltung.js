@@ -1069,14 +1069,17 @@ function adminSepa() {
   const faellig = h('input', { type: 'date', value: S.sepaFaellig || sepaFaelligVorschlag(S.sepaArt || 'vorauszahlung', e.faelligkeitstag, S.sepa.rechnungenAm) });
   art.addEventListener('change', () => { S.sepaArt = art.value; S.sepaFaellig = null; S.sepaVorschau = null; render(); });
   faellig.addEventListener('change', () => { S.sepaFaellig = faellig.value; S.sepaVorschau = null; render(); });
-  const vorschau = async () => {
-    try { S.sepaVorschau = await api('GET', `/api/admin/sepa/vorschau?art=${art.value}&faellig=${faellig.value}`); render(); } catch (er) { handleErr(er); }
+  // auch: Rechnungen mit Bitte um Überweisung einbeziehen. Der Haken gehört zur gezeigten Vorschau (v.auchUeberweisung), damit
+  // nie etwas anderes erstellt wird, als zu sehen ist.
+  const vorschau = async (auch) => {
+    try { S.sepaVorschau = await api('GET', `/api/admin/sepa/vorschau?art=${art.value}&faellig=${faellig.value}${auch ? '&auchUeberweisung=1' : ''}`); } catch (er) { handleErr(er); }
+    render();
   };
   const erstellen = async () => {
     const v = S.sepaVorschau;
     if (!(await confirmBox(`${anz(v.posten.length, 'Lastschrift', 'Lastschriften')} über ${eur(v.summe)} zum ${deDate(v.faellig)} erstellen? ${v.art === 'vorauszahlung' ? 'Die Beträge werden als Vorauszahlung auf die Jahresrechnung gebucht.' : 'Die Rechnungen werden als bezahlt vermerkt.'} Danach die Datei im Online-Banking hochladen.`, 'Erstellen'))) return;
     try {
-      const l = await api('POST', '/api/admin/sepa/lauf', { art: v.art, faellig: v.faellig });
+      const l = await api('POST', '/api/admin/sepa/lauf', { art: v.art, faellig: v.faellig, auchUeberweisung: v.auchUeberweisung, summe: v.summe });
       S.sepaVorschau = null; S.sepa = null; await reload();
       await laufDatei(l);
     } catch (er) { handleErr(er); }
@@ -1097,9 +1100,14 @@ function adminSepa() {
     h('h3', null, 'Lastschrift erstellen'),
     h('div', { class: 'card' },
       h('div', { class: 'toolbar' }, h('label', null, 'Art'), art, h('label', null, 'Fällig am'), faellig,
-        h('button', { class: 'btn', disabled: !!d.hinweis, onclick: vorschau }, 'Vorschau')),
+        h('button', { class: 'btn', disabled: !!d.hinweis, onclick: () => vorschau(!!v && v.auchUeberweisung) }, 'Vorschau')),
       v ? h('div', null,
         v.hinweise.length ? h('div', { class: 'banner info' }, h('b', null, 'Nicht dabei: '), v.hinweise.join(' · ')) : null,
+        v.warnungen.length ? h('div', { class: 'banner warn' }, v.warnungen.join(' ')) : null,
+        v.rueckfragen.length ? h('div', { class: 'banner warn' }, h('div', null, h('b', null, `Noch nicht dabei: ${anz(v.rueckfragen.length, 'Rechnung', 'Rechnungen')}, die der Pächter vielleicht selbst überweist`)),
+          h('ul', null, v.rueckfragen.map((x) => h('li', null, `${x.nummer} ${x.name}, ${eur(x.betrag)}: ${x.grund}`)))) : null,
+        v.rueckfragen.length || v.auchUeberweisung ? h('label', { class: 'inline', style: 'display:block;margin:10px 0' }, h('input', { type: 'checkbox', checked: v.auchUeberweisung, onchange: (ev) => vorschau(ev.target.checked) }),
+          ' Auch Rechnungen einziehen, für die um Überweisung gebeten wurde (die Pächter wissen Bescheid)') : null,
         v.posten.length ? [
           h('div', { class: 'tablewrap', style: 'max-height:300px;overflow:auto' }, h('table', null,
             h('thead', null, h('tr', null, ['Kontoinhaber', 'IBAN', 'Verwendungszweck', 'Betrag'].map((x) => h('th', null, x)))),
