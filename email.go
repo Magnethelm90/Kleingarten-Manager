@@ -72,19 +72,24 @@ func rechnungsMail(r *Rechnung, e *Einzug) (betreff, text string) {
 		if r.Einzug != nil {
 			b.WriteString("Der auf der Rechnung angekündigte Einzug per Lastschrift entfällt.\n")
 		}
+		heute := time.Now().Format("2006-01-02")
+		bis := "bis zum " + germanDate(s.Zahlungsziel)
+		if s.Zahlungsziel < heute { // z. B. nach einer Rücklastschrift: das Zahlungsziel ist schon vorbei
+			bis = "umgehend"
+		}
 		switch {
 		case len(r.Ratenplan) > 0: // vereinbarter Ratenplan: die nächste offene Rate, nicht das allgemeine Zahlungsziel
 			b.WriteString("Wie vereinbart zahlen Sie in Raten. ")
-			if f := faelligerBetrag(r, time.Now().Format("2006-01-02")); f > 0.004 {
-				fmt.Fprintf(&b, "Überfällig sind %s (seit dem %s), insgesamt noch offen %s. Bitte auf folgendes Konto:\n", fmtEUR(f), germanDate(faelligAm(r)), fmtEUR(offen))
+			if f := faelligerBetrag(r, heute); f > 0.004 {
+				fmt.Fprintf(&b, "Überfällig sind %s (seit dem %s), insgesamt noch offen %s. Bitte überweisen Sie auf folgendes Konto:\n", fmtEUR(f), germanDate(faelligAm(r)), fmtEUR(offen))
 			} else {
 				_, rate := naechsteRate(r)
-				fmt.Fprintf(&b, "Die nächste Rate von %s ist am %s fällig, insgesamt sind noch %s offen. Bitte auf folgendes Konto:\n", fmtEUR(rate), germanDate(faelligAm(r)), fmtEUR(offen))
+				fmt.Fprintf(&b, "Die nächste Rate von %s ist am %s fällig, insgesamt sind noch %s offen. Bitte überweisen Sie auf folgendes Konto:\n", fmtEUR(rate), germanDate(faelligAm(r)), fmtEUR(offen))
 			}
 		case r.BezahltAm != "" && offen > 0.004:
-			fmt.Fprintf(&b, "Bisher sind %s eingegangen. Bitte überweisen Sie den Rest von %s bis zum %s auf folgendes Konto:\n", fmtEUR(paidAmount(r)), fmtEUR(offen), germanDate(s.Zahlungsziel))
+			fmt.Fprintf(&b, "Bisher sind %s eingegangen. Bitte überweisen Sie den Rest von %s %s auf folgendes Konto:\n", fmtEUR(paidAmount(r)), fmtEUR(offen), bis)
 		default:
-			fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s bis zum %s auf folgendes Konto:\n", fmtEUR(zuZahlen(r)), germanDate(s.Zahlungsziel))
+			fmt.Fprintf(&b, "Bitte überweisen Sie den Betrag von %s %s auf folgendes Konto:\n", fmtEUR(zuZahlen(r)), bis)
 		}
 		if s.BankName != "" {
 			fmt.Fprintf(&b, "%s\n", s.BankName)

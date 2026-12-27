@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // SEPA-Lastschrift: monatliche Vorauszahlungen und der Einzug der Jahresrechnung. Je Pächter gibt es ein Mandat
@@ -98,17 +100,21 @@ func glaeubigerIDGueltig(id string) bool {
 	return rest == 1
 }
 
-// sepaBuchstaben: Buchstaben mit Zeichen (türkisch, polnisch, tschechisch, französisch …) werden zum Grundbuchstaben,
-// damit aus »Yılmaz« nicht »Y lmaz« wird.
+// sepaBuchstaben: Buchstaben mit Zeichen (türkisch, polnisch, tschechisch, französisch, vietnamesisch …) werden zum
+// Grundbuchstaben, damit aus »Yılmaz« nicht »Y lmaz« und aus »Nguyễn« nicht »Nguy n« wird.
 var sepaBuchstaben = func() map[rune]string {
 	m := map[rune]string{'æ': "ae", 'Æ': "Ae", 'œ': "oe", 'Œ': "Oe", 'ø': "oe", 'Ø': "Oe", 'å': "aa", 'Å': "Aa", 'þ': "th", 'Þ': "Th", 'ẞ': "SS",
-		'’': "'", '‘': "'", '`': "'", '´': "'", '–': "-", '—': "-", '‑': "-"}
+		'ĳ': "ij", 'Ĳ': "IJ", '’': "'", '‘': "'", '`': "'", '´': "'", '–': "-", '—': "-", '‑': "-"}
 	for grund, varianten := range map[string]string{
-		"a": "àáâãāăą", "A": "ÀÁÂÃĀĂĄ", "c": "çćĉċč", "C": "ÇĆĈĊČ", "d": "ďđð", "D": "ĎĐÐ", "e": "èéêëēĕėęě", "E": "ÈÉÊËĒĔĖĘĚ",
-		"g": "ĝğġģ", "G": "ĜĞĠĢ", "h": "ĥħ", "H": "ĤĦ", "i": "ìíîïĩīĭįı", "I": "ÌÍÎÏĨĪĬĮİ", "j": "ĵ", "J": "Ĵ", "k": "ķ", "K": "Ķ",
-		"l": "ĺļľŀł", "L": "ĹĻĽĿŁ", "n": "ñńņň", "N": "ÑŃŅŇ", "o": "òóôõōŏő", "O": "ÒÓÔÕŌŎŐ", "r": "ŕŗř", "R": "ŔŖŘ",
-		"s": "śŝşšș", "S": "ŚŜŞŠȘ", "t": "ţťŧț", "T": "ŢŤŦȚ", "u": "ùúûũūŭůűų", "U": "ÙÚÛŨŪŬŮŰŲ", "w": "ŵ", "W": "Ŵ",
-		"y": "ýÿŷ", "Y": "ÝŸŶ", "z": "źżž", "Z": "ŹŻŽ"} {
+		"A": "ÀÁÂÃĀĂĄǍǞǠǺȀȂȦḀẠẢẤẦẨẪẬẮẰẲẴẶ", "a": "àáâãāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ", "B": "ḂḄḆ", "b": "ḃḅḇ", "C": "ÇĆĈĊČḈ", "c": "çćĉċčḉ",
+		"D": "ÐĎĐḊḌḎḐḒ", "d": "ðďđḋḍḏḑḓ", "E": "ÈÉÊËĒĔĖĘĚƏȄȆȨḔḖḘḚḜẸẺẼẾỀỂỄỆ", "e": "èéêëēĕėęěȅȇȩəḕḗḙḛḝẹẻẽếềểễệ", "F": "Ḟ", "f": "ḟ",
+		"G": "ĜĞĠĢǦǴḠ", "g": "ĝğġģǧǵḡ", "H": "ĤĦȞḢḤḦḨḪ", "h": "ĥħȟḣḥḧḩḫẖ", "I": "ÌÍÎÏĨĪĬĮİǏȈȊḬḮỈỊ", "i": "ìíîïĩīĭįıǐȉȋḭḯỉị", "J": "Ĵ",
+		"j": "ĵǰ", "K": "ĶǨḰḲḴ", "k": "ķĸǩḱḳḵ", "L": "ĹĻĽĿŁḶḸḺḼ", "l": "ĺļľŀłḷḹḻḽ", "M": "ḾṀṂ", "m": "ḿṁṃ", "N": "ÑŃŅŇŊǸṄṆṈṊ",
+		"n": "ñńņňŉŋǹṅṇṉṋ", "O": "ÒÓÔÕŌŎŐƠǑǪǬȌȎȪȬȮȰṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ", "o": "òóôõōŏőơǒǫǭȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ", "P": "ṔṖ", "p": "ṕṗ",
+		"R": "ŔŖŘȐȒṘṚṜṞ", "r": "ŕŗřȑȓṙṛṝṟ", "S": "ŚŜŞŠȘṠṢṤṦṨ", "s": "śŝşšſșṡṣṥṧṩẛ", "T": "ŢŤŦȚṪṬṮṰ", "t": "ţťŧțṫṭṯṱẗ",
+		"U": "ÙÚÛŨŪŬŮŰŲƯǓǕǗǙǛȔȖṲṴṶṸṺỤỦỨỪỬỮỰ", "u": "ùúûũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự", "V": "ṼṾ", "v": "ṽṿ", "W": "ŴẀẂẄẆẈ", "w": "ŵẁẃẅẇẉẘ",
+		"X": "ẊẌ", "x": "ẋẍ", "Y": "ÝŶŸȲẎỲỴỶỸ", "y": "ýÿŷȳẏẙỳỵỷỹ", "Z": "ŹŻŽẐẒẔ", "z": "źżžẑẓẕ",
+	} {
 		for _, r := range varianten {
 			m[r] = grund
 		}
@@ -125,7 +131,7 @@ func sepaText(s string, max int) string {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("/-?:().,'+ ", r):
 			b.WriteRune(r)
-		case r >= 0x300 && r <= 0x36f: // einzeln gespeichertes Akzentzeichen: der Grundbuchstabe steht schon da
+		case unicode.In(r, unicode.Mn, unicode.Cf): // einzeln gespeichertes Akzentzeichen (der Grundbuchstabe steht schon da), weiches Trennzeichen
 		case sepaBuchstaben[r] != "":
 			b.WriteString(sepaBuchstaben[r])
 		default:
@@ -190,7 +196,7 @@ func cleanMandat(m Mandat) (Mandat, error) {
 		return m, bad("Die BIC ist ungültig (8 oder 11 Zeichen) – sie kann bei deutschen Konten auch leer bleiben")
 	}
 	if m.Kontoinhaber == "" {
-		return m, bad("Bitte den Kontoinhaber eintragen")
+		return m, bad("Bitte den Kontoinhaber eintragen, und zwar in lateinischen Buchstaben – andere nimmt die Bank nicht an")
 	}
 	if d, err := parseDate(m.Unterschrieben); err != nil || d.Year() < 2000 || d.After(time.Now().AddDate(0, 0, 1)) {
 		return m, bad("Bitte das Datum der Unterschrift eintragen (nicht in der Zukunft)")
@@ -435,6 +441,8 @@ type laufVorschau struct {
 	// Rechnungen, die der Pächter vielleicht selbst überweist: nur mit Bestätigung dabei (siehe ueberweisungErbetenLocked)
 	Rueckfragen []laufRueckfrage `json:"rueckfragen"`
 	Warnungen   []string         `json:"warnungen"` // betrifft Posten, die dabei sind
+	// so geplant: Die Oberfläche schickt es beim Erstellen zurück, damit genau das Gezeigte entsteht
+	AuchUeberweisung bool `json:"auchUeberweisung"`
 }
 
 type laufRueckfrage struct {
@@ -470,7 +478,7 @@ func (s *Store) vorauszahlungEingezogenLocked(monat time.Time) bool {
 // laufPlanenLocked stellt die Posten eines Laufs zusammen, ohne etwas zu ändern. Der Aufrufer hält s.mu.
 func (s *Store) laufPlanenLocked(art, faellig string, auchUeberweisung bool, heute time.Time) (laufVorschau, error) {
 	v := laufVorschau{Art: art, Faellig: faellig, Jahr: s.d.Settings.Jahr, Posten: []LastschriftPosten{}, Hinweise: []string{},
-		Rueckfragen: []laufRueckfrage{}, Warnungen: []string{}}
+		Rueckfragen: []laufRueckfrage{}, Warnungen: []string{}, AuchUeberweisung: auchUeberweisung}
 	if h := s.sepaHinweisLocked(); h != "" {
 		return v, bad(h)
 	}
@@ -574,6 +582,11 @@ func (s *Store) laufPlanenLocked(art, faellig string, auchUeberweisung bool, heu
 				if grund == "" && r.Einzug.Am < faellig {
 					frueher[r.Einzug.Am] = append(frueher[r.Einzug.Am], r.Nummer)
 				}
+				// Mandat gewechselt: abgebucht würde von einem anderen Konto als auf der Rechnung angekündigt
+				if grund == "" && (r.Einzug.Referenz != m.Referenz || !strings.HasSuffix(m.IBAN, r.Einzug.Konto)) {
+					v.Warnungen = append(v.Warnungen, fmt.Sprintf("Rechnung %s: Angekündigt ist das Konto mit den Endziffern %s (Mandat %s), eingezogen wird jetzt vom Konto mit den Endziffern %s (Mandat %s). Gib das vorher bekannt.",
+						r.Nummer, r.Einzug.Konto, r.Einzug.Referenz, m.IBAN[max(0, len(m.IBAN)-4):], m.Referenz))
+				}
 				v.Posten = append(v.Posten, posten(m, openAmount(r), fmt.Sprintf("Rechnung %s Jahresabrechnung %d", r.Nummer, r.Jahr), r.ID))
 			}
 		}
@@ -622,6 +635,8 @@ func (a *App) handleLaufErstellen(w http.ResponseWriter, r *http.Request) {
 		Art              string `json:"art"`
 		Faellig          string `json:"faellig"`
 		AuchUeberweisung bool   `json:"auchUeberweisung"` // auch Rechnungen, die der Pächter vielleicht selbst überweist
+		// Summe aus der bestätigten Vorschau: weicht der Lauf davon ab, wird nichts eingezogen
+		Summe *float64 `json:"summe"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		writeErr(w, err)
@@ -637,6 +652,10 @@ func (a *App) handleLaufErstellen(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(v.Posten) == 0 {
 		writeErr(w, bad("Es gibt nichts einzuziehen"))
+		return
+	}
+	if in.Summe != nil && math.Abs(*in.Summe-v.Summe) > 0.004 {
+		writeErr(w, bad(fmt.Sprintf("Seit der Vorschau hat sich etwas geändert: Der Lauf wäre jetzt %s hoch. Bitte noch einmal auf »Vorschau« klicken und prüfen", fmtEUR(v.Summe))))
 		return
 	}
 	if len(a.st.d.Lastschriften) >= maxLaeufe {

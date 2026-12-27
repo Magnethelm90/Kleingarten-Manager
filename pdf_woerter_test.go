@@ -31,6 +31,9 @@ func pdftotextDa() bool {
 	return err == nil
 }
 
+// rohDatum: 2026-12-27 oder 2026-12-27T12:42:00 gehört nicht in einen Brief oder eine Liste.
+var rohDatum = regexp.MustCompile(`\b20\d\d-\d\d-\d\d`)
+
 // pdfWortFehler liefert Beschreibungen aller Wörter außerhalb des bedruckbaren Bereichs und
 // aller sich überdeckenden Wörter.
 func pdfWortFehler(raw []byte) ([]string, error) {
@@ -58,6 +61,9 @@ func pdfWortFehler(raw []byte) ([]string, error) {
 			woerter = append(woerter, pdfWort{z[0], z[1], z[2], z[3], string(w[5])})
 		}
 		for _, w := range woerter {
+			if rohDatum.MatchString(w.text) {
+				fehler = append(fehler, fmt.Sprintf("Seite %d: Datum in Rohform %q (germanDate vergessen?)", si+1, kurz(w.text)))
+			}
 			if w.x0 < pdfRandPt || w.y0 < pdfRandPt || w.x1 > breite-pdfRandPt || w.y1 > hoehe-pdfRandPt {
 				fehler = append(fehler, fmt.Sprintf("Seite %d: %q ragt in den Rand (x %.0f–%.0f, y %.0f–%.0f von %.0f×%.0f pt)",
 					si+1, kurz(w.text), w.x0, w.x1, w.y0, w.y1, breite, hoehe))

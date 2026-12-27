@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strings"
 )
 
 // Beitragsübersicht je Pächter: alle Rechnungen mit Zahlungsstand und Mahnungen über die Jahre sowie die
@@ -20,6 +21,7 @@ type kontoZeile struct {
 	BezahltAm string  `json:"bezahltAm"`
 	Offen     float64 `json:"offen"` // mit Vorzeichen wie Betrag
 	Mahnstufe int     `json:"mahnstufe"`
+	Rate      string  `json:"rate,omitempty"` // Ratenplan: »Rate 1 von 3: 40,00 €«, darauf bezieht sich Faellig
 }
 
 type kontoVZ struct {
@@ -65,8 +67,10 @@ func (s *Store) beitragskontoLocked(id string) (beitragskonto, bool) {
 		if offen < 0 {
 			offen = 0
 		}
-		z := kontoZeile{Jahr: r.Jahr, Nummer: r.Nummer, Datum: r.Ausgestellt, Faellig: faelligAm(r), // mit Ratenplan die nächste Rate
-			Betrag: runde2(betrag), Bezahlt: runde2(bezahlt), BezahltAm: r.BezahltAm, Mahnstufe: len(r.Mahnungen)}
+		// gespeichert ist der Zeitpunkt, hier zählt nur der Tag
+		tag, _, _ := strings.Cut(r.Ausgestellt, "T")
+		z := kontoZeile{Jahr: r.Jahr, Nummer: r.Nummer, Datum: tag, Faellig: faelligAm(r), // mit Ratenplan die nächste Rate
+			Betrag: runde2(betrag), Bezahlt: runde2(bezahlt), BezahltAm: r.BezahltAm, Mahnstufe: len(r.Mahnungen), Rate: ratenText(r)}
 		if betrag < 0 {
 			z.Offen = -offen
 			k.Guthaben += offen
@@ -141,6 +145,15 @@ func (a *App) beitragskontoPDF(r *http.Request) ([]byte, string, error) {
 	}
 	zeilen = append(zeilen, []string{"", "Saldo", "", "", "", "", "", fmtEUR(k.Saldo), ""})
 	hinweis := fmt.Sprintf("Garten %s · Mitgliedsnr. %s. Positiver Saldo: noch zu zahlen; negativer Saldo: Guthaben des Pächters.", k.Gartennr, k.Mitgliedsnr)
+	var raten []string
+	for _, z := range k.Zeilen {
+		if z.Rate != "" {
+			raten = append(raten, z.Nummer+" "+z.Rate)
+		}
+	}
+	if len(raten) > 0 {
+		hinweis += " Ratenzahlung (unter »Fällig« steht der Termin der nächsten Rate): " + strings.Join(raten, "; ") + "."
+	}
 	pdfListe(pdf, s, titel, hinweis, kopf, breiten, zeilen, 9.5)
 	out, err := pdfBytes(pdf)
 	return out, "Beitragsuebersicht.pdf", err

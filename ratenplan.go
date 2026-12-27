@@ -52,6 +52,15 @@ func naechsteRate(r *Rechnung) (int, float64) {
 	return 0, 0
 }
 
+// ratenText: »Rate 1 von 3: 40,00 €« für die nächste offene Rate; leer ohne Plan oder wenn nichts mehr offen ist.
+func ratenText(r *Rechnung) string {
+	nr, betrag := naechsteRate(r)
+	if nr == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Rate %d von %d: %s", nr, len(r.Ratenplan), fmtEUR(betrag))
+}
+
 // faelligerBetrag ist, was an diesem Tag überfällig ist: ohne Plan der offene Betrag, mit Plan nur die Raten, deren
 // Termin vorbei ist, abzüglich der Zahlungen. Spätere Raten sind noch nicht geschuldet.
 func faelligerBetrag(r *Rechnung, heute string) float64 {

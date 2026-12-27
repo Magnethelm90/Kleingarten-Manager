@@ -294,7 +294,36 @@ fall('Lastschrift-Lauf: Rechnung mit Bitte um Überweisung nur nach Bestätigung
   await p.locator('main button', { hasText: 'Lauf erstellen' }).click();
   await knopf(p, 'Erstellen').click();
   await warte(p, () => S.state.archive.some((x) => x.nummer === window.nr && x.status === 'gueltig' && x.bezahltAm));
-  gleich(await p.evaluate(() => S.sepaAuch), false, 'Bestätigung gilt nur für einen Lauf');
+  await p.locator('main button', { hasText: /^Vorschau$/ }).click();
+  await warte(p, () => S.sepaVorschau);
+  gleich(await p.evaluate(() => S.sepaVorschau.auchUeberweisung), false, 'Bestätigung gilt nur für einen Lauf');
+});
+
+fall('Lastschrift-Lauf: Haken ohne geladene Vorschau erstellt nicht mehr als gezeigt', async (p) => {
+  await p.evaluate(async () => {
+    if (!(S.state.archive || []).some((e) => e.status === 'gueltig')) { await api('POST', '/api/invoices/issue', {}); await reload(); }
+    await api('PUT', '/api/admin/settings', { ...S.state.settings, iban: 'DE89370400440532013000' });
+    await api('PUT', '/api/admin/sepa/einstellungen', { glaeubigerId: 'DE98ZZZ09999999999', faelligkeitstag: 1 });
+    const offen = S.state.archive.filter((x) => x.status === 'gueltig' && x.gesamt > 50 && payOpen(x) === payTotal(x) && !(x.mahnungen || []).length).slice(-2);
+    const ids = offen.map((e) => S.state.paechter.find((x) => x.mitgliedsnr === e.mitgliedsnr).id);
+    const mandat = (paechterId) => api('POST', '/api/admin/sepa/mandate', { paechterId, iban: 'DE02120300000000202051', unterschrieben: todayIso(), monatsbetrag: 0, rechnungen: true });
+    await mandat(ids[0]);
+    await api('POST', '/api/invoices/issue', { ids: [ids[0]], replace: true }); // kündigt den Einzug an
+    await mandat(ids[1]);
+    await reload(); S.sepaArt = 'rechnungen';
+    window.vorher = (await api('GET', '/api/admin/sepa')).laeufe.length;
+  });
+  await geh(p, { admin: 'sepa' });
+  await p.locator('main button', { hasText: /^Vorschau$/ }).click();
+  await p.waitForSelector('main button:has-text("Lauf erstellen")');
+  const gezeigt = await p.evaluate(() => S.sepaVorschau.posten.length);
+  await p.route('**/sepa/vorschau*auchUeberweisung=1*', (r) => r.abort());
+  await p.locator('label', { hasText: 'Auch Rechnungen einziehen' }).locator('input').click();
+  await p.waitForTimeout(400);
+  await p.locator('main button', { hasText: 'Lauf erstellen' }).click();
+  await knopf(p, 'Erstellen').click();
+  await warte(p, async () => (await api('GET', '/api/admin/sepa')).laeufe.length > window.vorher);
+  gleich(await p.evaluate(async () => (await api('GET', '/api/admin/sepa')).laeufe[0].posten.length), gezeigt, 'mehr eingezogen als gezeigt');
 });
 
 // Ab hier mit zwei Jahren (macht den Jahreswechsel; deshalb am Ende)

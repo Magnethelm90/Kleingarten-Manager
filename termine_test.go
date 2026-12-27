@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,20 +11,24 @@ import (
 
 func TestTermine(t *testing.T) {
 	_, h := newTestApp(t)
+	// laufendes Jahr: Die Kalenderdatei lässt Termine weg, die länger als das Vorjahr zurückliegen
+	jahr := time.Now().Year()
+	j := strconv.Itoa(jahr)
 	for _, bad := range []map[string]any{
-		{"datum": "2026-04-04", "titel": ""},
-		{"datum": "2026-02-30", "titel": "X"},
-		{"datum": "2026-04-04", "titel": "X", "von": "9 Uhr"},
-		{"datum": "2026-04-04", "titel": "X", "von": "10:00", "bis": "09:00"},
+		{"datum": j + "-04-04", "titel": ""},
+		{"datum": j + "-02-30", "titel": "X"},
+		{"datum": j + "-04-04", "titel": "X", "von": "9 Uhr"},
+		{"datum": j + "-04-04", "titel": "X", "von": "10:00", "bis": "09:00"},
 	} {
 		if rec := do(h, "POST", "/api/admin/termine", bad); rec.Code != 400 {
 			t.Errorf("ungültiger Termin %v: %d", bad, rec.Code)
 		}
 	}
 	a := decode[Termin](t, do(h, "POST", "/api/admin/termine", map[string]any{
-		"datum": "2026-04-04", "von": "09:00", "bis": "13:00", "titel": "Arbeitseinsatz; Teil 1", "art": "Arbeitseinsatz", "ort": "Tor"}))
+		"datum": j + "-04-04", "von": "09:00", "bis": "13:00", "titel": "Arbeitseinsatz; Teil 1", "art": "Arbeitseinsatz", "ort": "Tor"}))
+	tagA, _ := parseDate(a.Datum)
 	b := decode[Termin](t, do(h, "POST", "/api/admin/termine", map[string]any{
-		"datum": "2026-03-14", "titel": "Versammlung\r\nBEGIN:VEVENT", "art": "Unsinn"}))
+		"datum": j + "-03-14", "titel": "Versammlung\r\nBEGIN:VEVENT", "art": "Unsinn"}))
 	if b.Art != "Sonstiges" {
 		t.Errorf("unbekannte Art: %q", b.Art)
 	}
@@ -34,7 +39,7 @@ func TestTermine(t *testing.T) {
 
 	// Kalenderdatei: ganztägig und mit Uhrzeit, keine eingeschleusten Einträge
 	ics := do(h, "GET", "/api/termine.ics", nil).Body.String()
-	for _, want := range []string{"DTSTART:20260404T090000", "DTEND:20260404T130000", "DTSTART;VALUE=DATE:20260314", "DTEND;VALUE=DATE:20260315",
+	for _, want := range []string{"DTSTART:" + j + "0404T090000", "DTEND:" + j + "0404T130000", "DTSTART;VALUE=DATE:" + j + "0314", "DTEND;VALUE=DATE:" + j + "0315",
 		`SUMMARY:Arbeitseinsatz\; Teil 1`, "LOCATION:Tor"} {
 		if !strings.Contains(ics, want) {
 			t.Errorf("ICS ohne %q:\n%s", want, ics)
@@ -45,26 +50,26 @@ func TestTermine(t *testing.T) {
 	}
 
 	// Aushang als PDF
-	if rec := do(h, "GET", "/api/termine-druck?jahr=2026", nil); rec.Code != 200 || !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF")) {
+	if rec := do(h, "GET", "/api/termine-druck?jahr="+j, nil); rec.Code != 200 || !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF")) {
 		t.Errorf("Jahresplan: %d", rec.Code)
 	}
-	if rec := do(h, "GET", "/api/termine-druck?jahr=2031", nil); rec.Code != 400 {
+	if rec := do(h, "GET", "/api/termine-druck?jahr="+strconv.Itoa(jahr+5), nil); rec.Code != 400 {
 		t.Errorf("leeres Jahr: %d", rec.Code)
 	}
 
 	// ins Folgejahr übernehmen: gleicher Wochentag, keine Doppelten
-	r := decode[map[string]int](t, do(h, "POST", "/api/admin/termine-uebernehmen", map[string]int{"von": 2026, "nach": 2027}))
+	r := decode[map[string]int](t, do(h, "POST", "/api/admin/termine-uebernehmen", map[string]int{"von": jahr, "nach": jahr + 1}))
 	if r["uebernommen"] != 2 {
 		t.Fatalf("übernommen: %v", r)
 	}
-	if r := decode[map[string]int](t, do(h, "POST", "/api/admin/termine-uebernehmen", map[string]int{"von": 2026, "nach": 2027})); r["uebernommen"] != 0 {
+	if r := decode[map[string]int](t, do(h, "POST", "/api/admin/termine-uebernehmen", map[string]int{"von": jahr, "nach": jahr + 1})); r["uebernommen"] != 0 {
 		t.Errorf("zweites Übernehmen legt Doppelte an: %v", r)
 	}
 	st = decode[stateResp](t, do(h, "GET", "/api/state", nil))
 	for _, x := range st.Termine {
-		if x.Titel == a.Titel && strings.HasPrefix(x.Datum, "2027") {
+		if x.Titel == a.Titel && strings.HasPrefix(x.Datum, strconv.Itoa(jahr+1)) {
 			d, _ := parseDate(x.Datum)
-			if d.Weekday() != time.Saturday || x.Von != "09:00" || x.ID == a.ID {
+			if d.Weekday() != tagA.Weekday() || x.Von != "09:00" || x.ID == a.ID {
 				t.Errorf("übernommener Termin: %+v (%s)", x, d.Weekday())
 			}
 		}
@@ -116,7 +121,7 @@ func TestWarteliste(t *testing.T) {
 		t.Errorf("ungültige E-Mail: %d", rec.Code)
 	}
 	alt := time.Now().AddDate(-3, 0, 0).Format("2006-01-02")
-	b1 := decode[Bewerber](t, do(h, "POST", "/api/admin/warteliste", map[string]any{"name": "Später", "seit": "2025-05-01"}))
+	b1 := decode[Bewerber](t, do(h, "POST", "/api/admin/warteliste", map[string]any{"name": "Später", "seit": tagIn(-300)}))
 	b2 := decode[Bewerber](t, do(h, "POST", "/api/admin/warteliste", map[string]any{"name": "Früher", "seit": alt, "wunsch": "mit Laube"}))
 	l := decode[[]bewerberResp](t, do(h, "GET", "/api/admin/warteliste", nil))
 	if len(l) != 2 || l[0].ID != b2.ID || l[0].Platz != 1 || !l[0].Nachfragen {

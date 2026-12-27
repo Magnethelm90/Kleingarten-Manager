@@ -797,6 +797,7 @@ func (a *App) handlePaymentsExport(w http.ResponseWriter, r *http.Request) {
 		hdr[i] = xCell{h, stHeader}
 	}
 	rows = append(rows, hdr)
+	raten := map[int]string{} // Zeile → nächste Rate
 	a.st.mu.Lock()
 	var list []*Rechnung
 	for _, x := range a.st.d.Rechnungen {
@@ -815,13 +816,23 @@ func (a *App) handlePaymentsExport(w http.ResponseWriter, r *http.Request) {
 			paidDate = germanDate(x.BezahltAm)
 			paid = paidAmount(x) // tatsächlich gezahlt, nach Gutschriften
 		}
+		if rate := ratenText(x); rate != "" {
+			raten[len(rows)] = rate
+		}
 		rows = append(rows, []xCell{
 			{x.Paechter.Mitgliedsnr, stNormal}, {x.Paechter.Name, stNormal}, {x.Nummer, stNormal}, {x.Result.Gesamt, stNum},
 			{germanDate(faelligAm(x)), stNormal}, {paidDate, stNormal}, {paid, stNum}, {open, stNum}, {x.Notiz, stNormal},
 		})
 	}
 	a.st.mu.Unlock()
-	data, err := writeXLSX("Zahlungen", []float64{12, 26, 14, 12, 12, 12, 12, 13, 30}, rows)
+	breiten := []float64{12, 26, 14, 12, 12, 12, 12, 13, 30}
+	if len(raten) > 0 { // nur wenn es Ratenpläne gibt: Worauf bezieht sich »Fällig am«?
+		rows[0], breiten = append(rows[0], xCell{"Nächste Rate", stHeader}), append(breiten, 24)
+		for i := 1; i < len(rows); i++ {
+			rows[i] = append(rows[i], xCell{raten[i], stNormal})
+		}
+	}
+	data, err := writeXLSX("Zahlungen", breiten, rows)
 	if err != nil {
 		writeErr(w, err)
 		return

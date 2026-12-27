@@ -440,3 +440,73 @@ func TestNaechsteRateMitBetrag(t *testing.T) {
 		t.Errorf("bezahlt: Rate %d über %.2f", nr, betrag)
 	}
 }
+
+// Mandat nach der Rechnung gewechselt: Die Abbuchung kommt von einem anderen Konto als angekündigt.
+func TestLaufMeldetAnderesKonto(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	a.st.d.Mandate[0].Widerrufen = tagIn(0)
+	a.st.d.Mandate = append(a.st.d.Mandate, Mandat{ID: "m2", PaechterID: r.PaechterID, Referenz: "M-8", Kontoinhaber: "X", IBAN: "DE89370400440532013000", Unterschrieben: tagIn(0), Rechnungen: true})
+	v := laufVorschauFuer(t, h, r.Einzug.Am, false)
+	if len(v.Posten) != 1 || v.Posten[0].Referenz != "M-8" || len(v.Warnungen) != 1 {
+		t.Fatalf("%+v", v)
+	}
+	for _, soll := range []string{r.Nummer, "Endziffern 2051 (Mandat M-7)", "Endziffern 3000 (Mandat M-8)"} {
+		if !strings.Contains(v.Warnungen[0], soll) {
+			t.Errorf("%q fehlt: %s", soll, v.Warnungen[0])
+		}
+	}
+}
+
+// Erstellt wird nur, was die bestätigte Vorschau gezeigt hat.
+func TestLaufNurWieVorschau(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	am := r.Einzug.Am
+	v := laufVorschauFuer(t, h, am, false)
+	teil := 50.0
+	r.BezahltAm, r.BezahltBetrag = tagIn(0), &teil // inzwischen ist eine Teilzahlung eingegangen
+	b := map[string]any{"art": "rechnungen", "faellig": am, "summe": v.Summe}
+	rec := do(h, "POST", "/api/admin/sepa/lauf", b)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "Seit der Vorschau") || len(a.st.d.Lastschriften) != 0 || paidAmount(r) != teil {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+	v = laufVorschauFuer(t, h, am, true)
+	if !v.AuchUeberweisung {
+		t.Error("Vorschau sagt nicht, wie sie geplant wurde")
+	}
+	b["summe"] = v.Summe
+	mussOK(t, do(h, "POST", "/api/admin/sepa/lauf", b))
+	if openAmount(r) != 0 || len(a.st.d.Lastschriften) != 1 {
+		t.Errorf("offen %.2f", openAmount(r))
+	}
+}
+
+// Excel-Liste und Beitragsübersicht sagen, welche Rate zum genannten Termin gehört.
+func TestRateInListen(t *testing.T) {
+	a, h, r := lastschriftFall(t)
+	a.st.d.Mandate = nil
+	lies := func() string {
+		zeilen, err := readXLSX(mussOK(t, do(h, "GET", fmt.Sprintf("/api/export-payments?year=%d", r.Jahr), nil)).Body.Bytes(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(zeilen)
+	}
+	if strings.Contains(lies(), "Nächste Rate") {
+		t.Error("Spalte ohne Ratenplan")
+	}
+	r.Ratenplan = []Rate{{tagIn(5), 40}, {tagIn(40), round2(r.Result.Gesamt - 40)}}
+	if x := lies(); !strings.Contains(x, "Nächste Rate") || !strings.Contains(x, "Rate 1 von 2: 40,00 €") {
+		t.Error("Excel ohne Rate")
+	}
+	k, _ := a.st.beitragskontoLocked(r.PaechterID)
+	if len(k.Zeilen) == 0 || k.Zeilen[len(k.Zeilen)-1].Rate != "Rate 1 von 2: 40,00 €" {
+		t.Errorf("%+v", k.Zeilen)
+	}
+	pdf := pdfAlsText(t, mussOK(t, do(h, "GET", "/api/admin/paechter/"+r.PaechterID+"/konto/pdf", nil)).Body.Bytes())
+	if !strings.Contains(pdf, r.Nummer+" "+germanDate(tagIn(0))) || rohDatum.MatchString(pdf) {
+		t.Errorf("Rechnungsdatum nicht lesbar: %.400s", pdf)
+	}
+	if !strings.Contains(pdf, r.Nummer+" Rate 1 von 2: 40,00 €") {
+		t.Error("Beitragsübersicht ohne Rate")
+	}
+}

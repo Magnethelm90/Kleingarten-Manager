@@ -17,7 +17,7 @@ func TestVorstandsCockpit(t *testing.T) {
 		{ID: "v", Datum: tag(20), Titel: "Jahreshauptversammlung", Art: "Versammlung"},
 		{ID: "e", Datum: tag(-5), Titel: "Herbsteinsatz", Art: "Arbeitseinsatz"},
 		{ID: "e2", Datum: tag(-6), Titel: "gebuchter Einsatz", Art: "Arbeitseinsatz"},
-		{ID: "x", Datum: tag(60), Titel: "Sommerfest", Art: "Fest"},
+		{ID: "x", Datum: tag(60), Titel: "Skatabend", Art: "Fest"},
 	}
 	app.st.d.Einsatzstunden = []EinsatzStunden{{TerminID: "e2", Jahr: app.st.d.Settings.Jahr, PaechterID: "p", Stunden: 2}}
 	app.st.d.Gemeinnuetzigkeit = Gemeinnuetzigkeit{Steuernummer: "1", BescheidDatum: heute.AddDate(-5, 2, 0).Format("2006-01-02"), Bescheid: "freistellung"}
@@ -34,7 +34,7 @@ func TestVorstandsCockpit(t *testing.T) {
 			t.Errorf("fehlt: %q\n%s", erwartet, alle)
 		}
 	}
-	for _, nicht := range []string{"gebuchter Einsatz", "Sommerfest"} {
+	for _, nicht := range []string{"gebuchter Einsatz", "Skatabend"} {
 		if strings.Contains(alle, nicht) {
 			t.Errorf("sollte nicht erscheinen: %q", nicht)
 		}
