@@ -1,6 +1,6 @@
 # Projektstand: Kleingarten-Manager
 
-Stand: 27.12.2026 · Version 1.6.4 (in `main` als ad24e91 über PR 20; noch kein Release, veröffentlicht ist `v1.6.3`) · Branch `claude/github-improvements-pi59o5`
+Stand: 28.12.2026 · Version 1.6.4 (veröffentlicht als `v1.6.4`, Stand `main` ad24e91) · Branch `claude/github-improvements-pi59o5`
 
 ## Aktuelles Feature / Modul
 - Fünf Nachbesserungen an Lastschrift, Mahnung und Ratenplan, Version 1.6.4. Abgeschlossen.
@@ -51,9 +51,9 @@ Stand: 27.12.2026 · Version 1.6.4 (in `main` als ad24e91 über PR 20; noch kein
   - `pdf_woerter_test.go` läuft nur mit `pdftotext`; einzelne Zeichen sind von der Überdeckungsprüfung ausgenommen.
   - Der Lageplan ist am Handy breiter als der Bildschirm (gewollt).
   - Nach gescheitertem Speichern kann eine neu geschriebene Datei als Waise liegen bleiben.
-  - Der macOS-Bau läuft nur bei Pull Requests und Releases. Findet GitHub keinen freien Mac-Rechner, bricht der Lauf nach 15 Minuten ohne einen Schritt ab: `gh api -X POST repos/…/actions/runs/<id>/rerun-failed-jobs`.
+  - Der macOS-Bau läuft nur bei Pull Requests und Releases. Findet GitHub keinen freien Mac-Rechner, bricht der Lauf nach 15 Minuten ohne einen Schritt ab (beim Release 1.6.4 viermal): `gh api -X POST repos/…/actions/runs/<id>/rerun-failed-jobs`.
   - Tags und Releases kann die Sitzung nicht anlegen (403).
 
 ## Nächster Schritt
-- Release `v1.6.4` auf `main` (legt der Nutzer auf GitHub an), danach die beiden Dateien prüfen (Version, Prüfsummen).
+- Kein offener Auftrag. Release `v1.6.4` ist geprüft (Prüfsummen, Version und Commit beider Dateien); auf echtem Windows oder Mac wurde er nicht gestartet.
 - Offen bei GitHub: vier Dependabot-Vorschläge für neuere Actions (checkout, setup-go, upload-artifact, download-artifact); GitHub meldet Node 20 als veraltet.
